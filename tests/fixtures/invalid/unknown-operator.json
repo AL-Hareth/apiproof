@@ -1,0 +1,26 @@
+{
+  "info": {
+    "name": "Invalid: unknown-operator.json",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Unknown operator",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/health"
+      },
+      "x-assert": {
+        "body": {
+          "$.status": {
+            "between": [
+              1,
+              2
+            ]
+          }
+        }
+      },
+      "response": []
+    }
+  ]
+}

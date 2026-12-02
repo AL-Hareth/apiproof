@@ -1,0 +1,169 @@
+{
+  "info": {
+    "_postman_id": "6b1f4c2e-0000-4000-8000-000000000003",
+    "name": "Fixture: folders and variables",
+    "description": "Nested folders, URL objects, urlencoded bodies and variable precedence.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Login (form)",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/auth/login",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "{{username}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{password}}"
+                },
+                {
+                  "key": "debug",
+                  "value": "1",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "x-assert": {
+            "status": 200,
+            "capture": {
+              "token": "$.token"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Users",
+      "item": [
+        {
+          "name": "Admin",
+          "description": "A folder two levels deep.",
+          "item": [
+            {
+              "name": "List users (URL object)",
+              "request": {
+                "method": "GET",
+                "url": {
+                  "raw": "{{base_url}}/users?limit={{page_size}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "users"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "{{page_size}}"
+                    }
+                  ]
+                }
+              },
+              "x-assert": {
+                "status": 200,
+                "body": {
+                  "$.items": {
+                    "type": "array"
+                  },
+                  "$.total": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Me",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/me",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "X-Debug",
+                "value": "1",
+                "disabled": true
+              }
+            ]
+          },
+          "x-assert": {
+            "status": 200,
+            "body": {
+              "$.username": "{{username}}"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Precedence",
+      "description": "client_name is set in the collection and the environment; the environment wins. greeting is collection-only.",
+      "item": [
+        {
+          "name": "Echo variables",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/echo",
+            "header": [
+              {
+                "key": "X-Client",
+                "value": "{{client_name}}"
+              },
+              {
+                "key": "X-Greeting",
+                "value": "{{greeting}}"
+              },
+              {
+                "key": "X-Debug",
+                "value": "1",
+                "disabled": true
+              }
+            ]
+          },
+          "x-assert": {
+            "status": 200,
+            "body": {
+              "$.headers['x-client']": "from-environment",
+              "$.headers['x-greeting']": "from-collection",
+              "$.headers['x-debug']": {
+                "absent": true
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "page_size",
+      "value": "10"
+    },
+    {
+      "key": "client_name",
+      "value": "from-collection"
+    },
+    {
+      "key": "greeting",
+      "value": "from-collection"
+    }
+  ]
+}

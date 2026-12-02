@@ -1,0 +1,15 @@
+{
+  "version": "0.1",
+  "name": "Fixture: matchers",
+  "default_env": "local",
+  "allowed_hosts": [
+    "localhost",
+    "127.0.0.1",
+    "[::1]"
+  ],
+  "redaction": {
+    "headers": [],
+    "body_paths": [],
+    "patterns": []
+  }
+}

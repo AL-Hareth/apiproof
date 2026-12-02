@@ -1,0 +1,25 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/apiproof-core",
+    "crates/apiproof-cli",
+    "crates/apiproof-viewer",
+    "tests/fixtures/server",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+apiproof-core = { path = "crates/apiproof-core" }
+tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "macros", "sync", "time"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

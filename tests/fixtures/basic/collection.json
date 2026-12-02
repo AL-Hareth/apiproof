@@ -1,0 +1,131 @@
+{
+  "info": {
+    "_postman_id": "6b1f4c2e-0000-4000-8000-000000000001",
+    "name": "Fixture: basic",
+    "description": "Login, capture the token, create a user and read it back.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/health"
+      },
+      "x-assert": {
+        "status": 200,
+        "body": {
+          "$.status": "ok"
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Login",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "x-assert": {
+        "status": 200,
+        "body": {
+          "$.token": {
+            "type": "string"
+          },
+          "$.token_type": "Bearer"
+        },
+        "capture": {
+          "token": "$.token"
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Create user",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/users",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Ada\",\n  \"email\": \"ada@example.com\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "x-volatile": [
+        "$.id",
+        "$.created_at"
+      ],
+      "x-assert": {
+        "status": 201,
+        "headers": {
+          "Location": {
+            "regex": "^/users/usr_[0-9]+$"
+          }
+        },
+        "body": {
+          "$.id": {
+            "type": "string"
+          },
+          "$.email": "ada@example.com",
+          "$.role": "member"
+        },
+        "capture": {
+          "user_id": "$.id"
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Get user",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/users/{{user_id}}"
+      },
+      "x-volatile": [
+        "$.id",
+        "$.created_at"
+      ],
+      "x-assert": {
+        "status": 200,
+        "body": {
+          "$.id": "{{user_id}}",
+          "$.name": "Ada"
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Get missing user",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/users/usr_missing"
+      },
+      "x-assert": {
+        "status": 404,
+        "body": {
+          "$.error": "not_found"
+        }
+      },
+      "response": []
+    }
+  ]
+}

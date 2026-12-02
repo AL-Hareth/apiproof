@@ -1,0 +1,325 @@
+{
+  "info": {
+    "_postman_id": "6b1f4c2e-0000-4000-8000-000000000004",
+    "name": "Fixture: matchers",
+    "description": "Every x-assert key and matcher operator, all expected to pass against /echo.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "equals",
+      "request": {
+        "method": "PUT",
+        "url": "{{base_url}}/echo",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Ada\",\n  \"email\": \"ada@example.com\",\n  \"age\": 36,\n  \"score\": 9.5,\n  \"active\": true,\n  \"nickname\": null,\n  \"tags\": [\n    \"math\",\n    \"poetry\"\n  ],\n  \"profile\": {\n    \"bio\": \"Analyst\",\n    \"links\": []\n  },\n  \"items\": [\n    {\n      \"id\": \"a\"\n    },\n    {\n      \"id\": \"b\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "x-assert": {
+        "status": 200,
+        "body": {
+          "$.json.name": "Ada",
+          "$.json.age": 36,
+          "$.json.active": true,
+          "$.json.nickname": null,
+          "$.json.tags": [
+            "math",
+            "poetry"
+          ],
+          "$.json.profile": {
+            "equals": {
+              "links": [],
+              "bio": "Analyst"
+            }
+          },
+          "$.json.score": {
+            "equals": 9.5
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "exists and absent",
+      "request": {
+        "method": "PUT",
+        "url": "{{base_url}}/echo",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Ada\",\n  \"email\": \"ada@example.com\",\n  \"age\": 36,\n  \"score\": 9.5,\n  \"active\": true,\n  \"nickname\": null,\n  \"tags\": [\n    \"math\",\n    \"poetry\"\n  ],\n  \"profile\": {\n    \"bio\": \"Analyst\",\n    \"links\": []\n  },\n  \"items\": [\n    {\n      \"id\": \"a\"\n    },\n    {\n      \"id\": \"b\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "x-assert": {
+        "status": "2xx",
+        "body": {
+          "$.json.nickname": {
+            "exists": true
+          },
+          "$.json.password": {
+            "absent": true
+          },
+          "$.json.missing": {
+            "exists": false
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "type",
+      "request": {
+        "method": "PUT",
+        "url": "{{base_url}}/echo",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Ada\",\n  \"email\": \"ada@example.com\",\n  \"age\": 36,\n  \"score\": 9.5,\n  \"active\": true,\n  \"nickname\": null,\n  \"tags\": [\n    \"math\",\n    \"poetry\"\n  ],\n  \"profile\": {\n    \"bio\": \"Analyst\",\n    \"links\": []\n  },\n  \"items\": [\n    {\n      \"id\": \"a\"\n    },\n    {\n      \"id\": \"b\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "x-assert": {
+        "status": [
+          200,
+          201
+        ],
+        "body": {
+          "$.json.name": {
+            "type": "string"
+          },
+          "$.json.age": {
+            "type": "integer"
+          },
+          "$.json.score": {
+            "type": "number"
+          },
+          "$.json.active": {
+            "type": "boolean"
+          },
+          "$.json.nickname": {
+            "type": "null"
+          },
+          "$.json.tags": {
+            "type": "array"
+          },
+          "$.json.profile": {
+            "type": "object"
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "contains, regex, one_of",
+      "request": {
+        "method": "PUT",
+        "url": "{{base_url}}/echo",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Ada\",\n  \"email\": \"ada@example.com\",\n  \"age\": 36,\n  \"score\": 9.5,\n  \"active\": true,\n  \"nickname\": null,\n  \"tags\": [\n    \"math\",\n    \"poetry\"\n  ],\n  \"profile\": {\n    \"bio\": \"Analyst\",\n    \"links\": []\n  },\n  \"items\": [\n    {\n      \"id\": \"a\"\n    },\n    {\n      \"id\": \"b\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "x-assert": {
+        "status": 200,
+        "body": {
+          "$.json.email": {
+            "contains": "@example."
+          },
+          "$.json.tags": {
+            "contains": "poetry"
+          },
+          "$.json.name": {
+            "regex": "^A[a-z]+$"
+          },
+          "$.json.profile.bio": {
+            "one_of": [
+              "Analyst",
+              "Engineer"
+            ]
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "comparisons and len",
+      "request": {
+        "method": "PUT",
+        "url": "{{base_url}}/echo",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Ada\",\n  \"email\": \"ada@example.com\",\n  \"age\": 36,\n  \"score\": 9.5,\n  \"active\": true,\n  \"nickname\": null,\n  \"tags\": [\n    \"math\",\n    \"poetry\"\n  ],\n  \"profile\": {\n    \"bio\": \"Analyst\",\n    \"links\": []\n  },\n  \"items\": [\n    {\n      \"id\": \"a\"\n    },\n    {\n      \"id\": \"b\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "x-assert": {
+        "status": 200,
+        "body": {
+          "$.json.age": {
+            "gt": 18,
+            "lte": 36
+          },
+          "$.json.score": {
+            "gte": 9.5,
+            "lt": 10
+          },
+          "$.json.tags": {
+            "len": 2
+          },
+          "$.json.name": {
+            "len": {
+              "gte": 1,
+              "lt": 10
+            }
+          },
+          "$.json.profile": {
+            "len": 2
+          },
+          "$.json.profile.links": {
+            "len": 0
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "JSONPath forms",
+      "request": {
+        "method": "PUT",
+        "url": "{{base_url}}/echo",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Ada\",\n  \"email\": \"ada@example.com\",\n  \"age\": 36,\n  \"score\": 9.5,\n  \"active\": true,\n  \"nickname\": null,\n  \"tags\": [\n    \"math\",\n    \"poetry\"\n  ],\n  \"profile\": {\n    \"bio\": \"Analyst\",\n    \"links\": []\n  },\n  \"items\": [\n    {\n      \"id\": \"a\"\n    },\n    {\n      \"id\": \"b\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "x-assert": {
+        "status": 200,
+        "body": {
+          "$.json.items[0].id": "a",
+          "$.json.items[-1].id": "b",
+          "$.json.items[*].id": {
+            "type": "string"
+          },
+          "$..id": {
+            "one_of": [
+              "a",
+              "b"
+            ]
+          },
+          "$.json['email']": "ada@example.com"
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "headers, duration, schema_lite, capture",
+      "request": {
+        "method": "PUT",
+        "url": "{{base_url}}/echo",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Ada\",\n  \"email\": \"ada@example.com\",\n  \"age\": 36,\n  \"score\": 9.5,\n  \"active\": true,\n  \"nickname\": null,\n  \"tags\": [\n    \"math\",\n    \"poetry\"\n  ],\n  \"profile\": {\n    \"bio\": \"Analyst\",\n    \"links\": []\n  },\n  \"items\": [\n    {\n      \"id\": \"a\"\n    },\n    {\n      \"id\": \"b\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "x-assert": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "Content-Length": {
+            "regex": "^[0-9]+$"
+          }
+        },
+        "duration_ms": {
+          "lte": 5000
+        },
+        "schema_lite": {
+          "type": "object",
+          "required": [
+            "method",
+            "path",
+            "headers",
+            "body",
+            "json"
+          ]
+        },
+        "capture": {
+          "echo_method": "$.method",
+          "echo_age": "$.json.age",
+          "echo_type": "header:Content-Type"
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Captured values resolve",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/echo?m={{echo_method}}&age={{echo_age}}"
+      },
+      "x-assert": {
+        "status": 200,
+        "body": {
+          "$.query.m": "PUT",
+          "$.query.age": "36"
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "List users (empty) with schema_lite",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/users"
+      },
+      "x-assert": {
+        "status": 200,
+        "body": {
+          "$.items": {
+            "type": "array",
+            "len": 0
+          }
+        },
+        "schema_lite": {
+          "type": "object",
+          "required": [
+            "items",
+            "total"
+          ]
+        }
+      },
+      "response": []
+    }
+  ]
+}

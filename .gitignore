@@ -1,0 +1,3 @@
+/target
+*.secrets.json
+!tests/fixtures/**/*.secrets.json

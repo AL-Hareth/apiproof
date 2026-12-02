@@ -1,0 +1,19 @@
+{
+  "id": "0d6c3f9a-0000-4000-8000-000000000005",
+  "name": "local",
+  "values": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8787",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "username",
+      "value": "ada",
+      "type": "default",
+      "enabled": true
+    }
+  ],
+  "_postman_variable_scope": "environment"
+}

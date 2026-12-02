@@ -1,0 +1,24 @@
+{
+  "info": {
+    "name": "Invalid: wrong-argument-type.json",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Wrong argument",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/health"
+      },
+      "x-assert": {
+        "body": {
+          "$.status": {
+            "lt": "5"
+          },
+          "$.code": {}
+        }
+      },
+      "response": []
+    }
+  ]
+}

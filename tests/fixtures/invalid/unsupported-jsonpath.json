@@ -1,0 +1,24 @@
+{
+  "info": {
+    "name": "Invalid: unsupported-jsonpath.json",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Filter path",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/users"
+      },
+      "x-assert": {
+        "body": {
+          "$.items[?(@.id)]": {
+            "exists": true
+          },
+          "status": "ok"
+        }
+      },
+      "response": []
+    }
+  ]
+}
