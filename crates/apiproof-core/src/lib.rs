@@ -4,6 +4,21 @@
 //! runner. This crate never prints and has no CLI code, so other front ends
 //! (the CLI today, an MCP server later) can reuse it. See `docs/SPEC.md` for
 //! the file formats it reads and writes.
+//!
+//! Collections are stored as the loaded `serde_json::Value` tree, which is
+//! what gets written back; [`model`] parses a typed view of it.
+
+pub mod assert;
+pub mod config;
+pub mod diagnostic;
+pub mod init;
+pub mod json;
+pub mod jsonpath;
+pub mod lint;
+pub mod model;
+pub mod positions;
+
+pub use diagnostic::{Diagnostic, Severity};
 
 /// The apiproof version, taken from the workspace manifest.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

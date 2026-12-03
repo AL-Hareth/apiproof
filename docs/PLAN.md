@@ -24,6 +24,8 @@ Build the tool in nine phases. Each phase ends with something that works and can
 | Docs | Built from saved example responses recorded by real runs. No OpenAPI anywhere |
 | Viewer | Own web UI built into the binary: `serve` for local browsing, `build` to export a static site |
 | Agent interface | A skill first; the CLI does all the deterministic work. MCP comes later and stays optional |
+| Errors | Written for agents: every error is a diagnostic with a stable code, exact location, expected/found, a concrete fix and a SPEC anchor, all reported in one pass and available as JSON (SPEC.md §13) |
+| Collection storage | The loaded JSON tree is the stored form and is saved back as-is; the typed model is a read-only view parsed from it, so nothing is reordered or lost |
 
 ### Dependency policy
 
@@ -94,12 +96,12 @@ Done when: CI is green on all three OSes, and SPEC.md has example JSON for every
 
 Goal: read, validate and write collections without losing anything.
 
-- [ ] serde types for the supported subset: collection, folders (`item` nested), request, url, header, body (raw, urlencoded; form-data later), variables, saved `response` examples, events
-- [ ] Keep unknown fields with `#[serde(flatten)] extra: Map`, so loading and saving a real Postman export changes nothing
-- [ ] Typed model for `x-assert`: `status`, `headers`, `body` (JSONPath → matcher), `capture`, `duration_ms`, `schema_lite` (type and required keys)
-- [ ] `apiproof lint`: errors include the item's path (`Users/Create user`), the field, and a fix hint. Add `--format json` so agents can parse the output
-- [ ] `apiproof init`: creates `.apiproof/` and adds the gitignore entries
-- [ ] Round-trip tests: load and save each fixture plus a real Postman export, and get byte-identical output after normalization
+- [x] Typed model for the supported subset (parsed from the JSON tree, see Locked decisions): collection, folders (`item` nested), request, url, header, body (raw, urlencoded; form-data later), variables, saved `response` examples, events
+- [x] Keep unknown fields, so loading and saving a real Postman export changes nothing (the JSON tree is the stored form; derive + `#[serde(flatten)]` was dropped because it reorders known keys)
+- [x] Typed model for `x-assert`: `status`, `headers`, `body` (JSONPath → matcher), `capture`, `duration_ms`, `schema_lite` (type and required keys)
+- [x] `apiproof lint`: errors include the item's path (`Users/Create user`), the field, and a fix hint. Add `--format json` so agents can parse the output
+- [x] `apiproof init`: creates `.apiproof/` and adds the gitignore entries
+- [x] Round-trip tests: load and save each fixture plus a real Postman export, and get byte-identical output after normalization
 
 Done when: lint catches every malformed fixture with a clear message, and round-trips cause no diff.
 
@@ -227,7 +229,7 @@ Language-agnostic API testing and docs for AI agents. Rust workspace; see docs/P
 Settle these before or during the phase listed.
 
 - [ ] **Name.** `apiproof` is a placeholder. Check that the crate name and GitHub org are free (Phase 0)
-- [ ] **`x-assert` placement.** Inline on each item (current plan), or a sidecar file if real Postman exports cause trouble (Phase 1)
+- [x] **`x-assert` placement.** Inline on each item. Settled in Phase 1: unknown keys survive Postman-shaped exports unchanged, so no sidecar file is needed
 - [ ] **Auth flows.** Is a "setup" folder that runs first and captures the token enough, or does OAuth2 client-credentials need built-in support? (Phase 2)
 - [ ] **form-data and file uploads.** In the MVP, or deferred? (Phase 2)
 - [ ] **Committing recorded examples.** Commit them by default (shareable docs) or keep them opt-in (smaller diffs)? (Phase 3)

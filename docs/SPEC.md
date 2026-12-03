@@ -18,6 +18,7 @@ Contents:
 10. [Exit codes](#10-exit-codes)
 11. [Output determinism](#11-output-determinism)
 12. [Versioning and changelog](#12-versioning-and-changelog)
+13. [Lint and diagnostics](#13-lint-and-diagnostics)
 
 ---
 
@@ -45,6 +46,18 @@ Contents:
 .apiproof/runs/
 .apiproof/site/
 ```
+
+`init` takes the project root (default: the current directory) and an optional `--name` (default: the root directory's name). It creates only the files that don't exist yet and never overwrites one, so running it again is safe. It writes these files, all deterministic (no random IDs):
+
+| File | Contents |
+| --- | --- |
+| `apiproof.json` | `{"version": "0.1", "name": <name>, "default_env": "local", "allowed_hosts": ["localhost", "127.0.0.1", "[::1]"], "redaction": {"headers": [], "body_paths": [], "patterns": []}}` |
+| `collection.json` | `{"info": {"name": <name>, "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"}, "item": []}` |
+| `environments/local.json` | `{"name": "local", "values": [{"key": "base_url", "value": "http://localhost:8080", "type": "default", "enabled": true}], "_postman_variable_scope": "environment"}` |
+| `environments/local.secrets.json` | `{"name": "local", "values": []}` |
+| `inventory.json` | `{"version": "0.1", "endpoints": []}` |
+
+`runs/` and `site/` are created by the commands that write to them. In `.gitignore`, only missing entries are appended, and the `# apiproof` header is added only if it isn't already there.
 
 The test fixtures under `tests/fixtures/<name>/` in the apiproof repo use the same layout, minus the `.apiproof` directory level.
 
@@ -81,7 +94,19 @@ These fields are loaded and written back unchanged, but apiproof does not act on
 
 Every object in the collection keeps fields it doesn't recognize, in their original position. Loading and saving a collection MUST NOT change it, other than the normalization in [section 11](#11-output-determinism).
 
-### 2.4 Example
+Implementation note: apiproof stores a collection as the loaded JSON tree (with key order and number text preserved) and saves that tree back, so known and unknown fields alike keep their position. The typed model used by lint and the runner is a read-only view parsed from the tree. Changes (recorded examples, `x-meta`) are made to the tree in place: existing keys keep their position, new keys are appended.
+
+### 2.4 Shorthands and lenient reads
+
+These Postman forms are accepted as they appear in real exports:
+
+- `"request": "<url>"` is a `GET` to that URL.
+- `"body": {}` (no `mode`) and `"header": null` mean no body and no headers.
+- A missing header, query or urlencoded `value` (or `null`) is the empty string.
+- `description` may be a string or an object with `content`.
+- Saved `response` examples are read leniently; malformed fields in them are kept but not reported.
+
+### 2.5 Example
 
 ```json
 {
@@ -200,6 +225,8 @@ Saved response example (as written by `run --record` in Phase 3):
 
 Keys of `headers`, `body` and `capture` are checked in document order, and every failure is reported, not just the first.
 
+Any other key inside `x-assert` is a lint error (`assert.unknown_key`). `status` codes must be 100–599; a status array must not be empty; the class string is lower-case. `duration_ms` takes `lt`, `lte`, `gt` and `gte`. Header names in `headers` must be valid HTTP header names.
+
 ### 3.1 Example
 
 ```json
@@ -247,12 +274,13 @@ A matcher is one of:
 | `contains` | string or any JSON | is a string containing the argument as a substring, or an array with an element equal to the argument |
 | `regex` | string | is a string that the pattern matches anywhere (unanchored; use `^…$` to anchor). Syntax is that of the `regex-lite` crate |
 | `lt`, `lte`, `gt`, `gte` | number | is a number less than / at most / greater than / at least the argument |
-| `len` | integer, or an object of `lt`/`lte`/`gt`/`gte`/`equals` | has that length: characters of a string, elements of an array, or keys of an object |
-| `one_of` | array | equals one of the elements |
+| `len` | non-negative integer, or an object of `lt`/`lte`/`gt`/`gte`/`equals` | has that length: characters of a string, elements of an array, or keys of an object |
+| `one_of` | non-empty array | equals one of the elements |
 
 Rules:
 
-- An unknown operator, a wrong argument type (for example `{"lt": "5"}`) or an empty operator object is a **lint error**.
+- An unknown operator, a wrong argument type (for example `{"lt": "5"}`) or an empty operator object is a **lint error**. `absent` only accepts `true`.
+- `regex` patterns are only type-checked by lint until the runner lands (Phase 2); invalid pattern syntax is then reported when the collection is loaded.
 - If a JSONPath matches nothing, every operator except `exists: false` and `absent: true` fails with "path not found".
 - If a JSONPath matches several values (`[*]`, `..key`), the matcher must pass for **every** matched value. `exists` and `absent` look at the match count instead.
 - Header matchers see header values as strings. Use `regex` or `contains` for partial checks.
@@ -492,7 +520,8 @@ Every JSON file apiproof writes MUST be byte-for-byte reproducible from the same
 - 2-space indentation, `\n` line endings on every OS, and a single trailing newline.
 - Object keys stay in their loaded order. New keys are added in the order shown in this spec's examples, after existing keys.
 - Strings are UTF-8, with non-ASCII characters written as-is, not `\u` escaped. `/` is not escaped.
-- Numbers are written as they were read.
+- Numbers are written as they were read (`1.10` stays `1.10`, big integers keep every digit). The one exception: exponents are written with a lower-case `e` and an explicit sign (`1E3` becomes `1e+3`).
+- A leading UTF-8 byte order mark is dropped.
 - No timestamps or random values are written, except in `x-meta` and `runs/`.
 
 Postman's own exports use tab indentation, so the first save of an imported export reindents it. After that, loading and saving MUST produce no diff.
@@ -504,3 +533,196 @@ The spec version is `MAJOR.MINOR`. Until 1.0, any minor version may change forma
 ### Changelog
 
 - **0.1** (2026-12-02): Initial draft (Phase 0).
+- **0.1, Phase 1 amendment** (2026-12-02): Added §13 (lint and diagnostics), the `init` file contents (§1), the stored-tree note and lenient reads (§2.3, §2.4), stricter `x-assert` rules (§3, §3.2), and the number and BOM notes (§11). No file format changed, so the version stays 0.1.
+p='docs/SPEC.md'; s=open(p).read()
+def rep(old,new):
+    global s
+    assert old in s, old[:60]
+    s=s.replace(old,new,1)
+
+rep("""12. [Versioning and changelog](#12-versioning-and-changelog)
+""","""12. [Versioning and changelog](#12-versioning-and-changelog)
+13. [Lint and diagnostics](#13-lint-and-diagnostics)
+""")
+
+rep("""The test fixtures under `tests/fixtures/<name>/` in the apiproof repo use the same layout, minus the `.apiproof` directory level.""",
+"""`init` takes the project root (default: the current directory) and an optional `--name` (default: the root directory's name). It creates only the files that don't exist yet and never overwrites one, so running it again is safe. It writes these files, all deterministic (no random IDs):
+
+| File | Contents |
+| --- | --- |
+| `apiproof.json` | `{"version": "0.1", "name": <name>, "default_env": "local", "allowed_hosts": ["localhost", "127.0.0.1", "[::1]"], "redaction": {"headers": [], "body_paths": [], "patterns": []}}` |
+| `collection.json` | `{"info": {"name": <name>, "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"}, "item": []}` |
+| `environments/local.json` | `{"name": "local", "values": [{"key": "base_url", "value": "http://localhost:8080", "type": "default", "enabled": true}], "_postman_variable_scope": "environment"}` |
+| `environments/local.secrets.json` | `{"name": "local", "values": []}` |
+| `inventory.json` | `{"version": "0.1", "endpoints": []}` |
+
+`runs/` and `site/` are created by the commands that write to them. In `.gitignore`, only missing entries are appended, and the `# apiproof` header is added only if it isn't already there.
+
+The test fixtures under `tests/fixtures/<name>/` in the apiproof repo use the same layout, minus the `.apiproof` directory level.""")
+
+rep("""### 2.3 Unknown fields
+
+Every object in the collection keeps fields it doesn't recognize, in their original position. Loading and saving a collection MUST NOT change it, other than the normalization in [section 11](#11-output-determinism).""",
+"""### 2.3 Unknown fields
+
+Every object in the collection keeps fields it doesn't recognize, in their original position. Loading and saving a collection MUST NOT change it, other than the normalization in [section 11](#11-output-determinism).
+
+Implementation note: apiproof stores a collection as the loaded JSON tree (with key order and number text preserved) and saves that tree back, so known and unknown fields alike keep their position. The typed model used by lint and the runner is a read-only view parsed from the tree. Changes (recorded examples, `x-meta`) are made to the tree in place: existing keys keep their position, new keys are appended.
+
+### 2.4 Shorthands and lenient reads
+
+These Postman forms are accepted as they appear in real exports:
+
+- `"request": "<url>"` is a `GET` to that URL.
+- `"body": {}` (no `mode`) and `"header": null` mean no body and no headers.
+- A missing header, query or urlencoded `value` (or `null`) is the empty string.
+- `description` may be a string or an object with `content`.
+- Saved `response` examples are read leniently; malformed fields in them are kept but not reported.""")
+rep("### 2.4 Example","### 2.5 Example")
+
+rep("""Keys of `headers`, `body` and `capture` are checked in document order, and every failure is reported, not just the first.""",
+"""Keys of `headers`, `body` and `capture` are checked in document order, and every failure is reported, not just the first.
+
+Any other key inside `x-assert` is a lint error (`assert.unknown_key`). `status` codes must be 100–599; a status array must not be empty; the class string is lower-case. `duration_ms` takes `lt`, `lte`, `gt` and `gte`. Header names in `headers` must be valid HTTP header names.""")
+
+rep("""| `len` | integer, or an object of `lt`/`lte`/`gt`/`gte`/`equals` | has that length: characters of a string, elements of an array, or keys of an object |
+| `one_of` | array | equals one of the elements |""",
+"""| `len` | non-negative integer, or an object of `lt`/`lte`/`gt`/`gte`/`equals` | has that length: characters of a string, elements of an array, or keys of an object |
+| `one_of` | non-empty array | equals one of the elements |""")
+
+rep("""- An unknown operator, a wrong argument type (for example `{"lt": "5"}`) or an empty operator object is a **lint error**.""",
+"""- An unknown operator, a wrong argument type (for example `{"lt": "5"}`) or an empty operator object is a **lint error**. `absent` only accepts `true`.
+- `regex` patterns are only type-checked by lint until the runner lands (Phase 2); invalid pattern syntax is then reported when the collection is loaded.""")
+
+rep("""- Numbers are written as they were read.""",
+"""- Numbers are written as they were read (`1.10` stays `1.10`, big integers keep every digit). The one exception: exponents are written with a lower-case `e` and an explicit sign (`1E3` becomes `1e+3`).
+- A leading UTF-8 byte order mark is dropped.""")
+
+rep("""- **0.1** (2026-12-02): Initial draft (Phase 0).""",
+"""- **0.1** (2026-12-02): Initial draft (Phase 0).
+- **0.1, Phase 1 amendment** (2026-12-02): Added §13 (lint and diagnostics), the `init` file contents (§1), the stored-tree note and lenient reads (§2.3, §2.4), stricter `x-assert` rules (§3, §3.2), and the number and BOM notes (§11). No file format changed, so the version stays 0.1.""")
+
+s = s.rstrip('\n') + "\n" + open('/dev/stdin').read()
+open(p,'w').write(s)
+
+## 13. Lint and diagnostics
+
+`apiproof lint [PATH] [--format human|json]` checks a project and reports every problem in one pass. `PATH` may be a `.apiproof/` directory, a directory holding `collection.json` (the fixture layout), a project root containing `.apiproof/`, or a single collection file. For a project it checks `apiproof.json`, `collection.json` and every `environments/*.json`, in that order.
+
+Exit code 0 means no errors (warnings are allowed); 2 means at least one error, including invalid JSON or a missing project.
+
+### 13.1 Diagnostics
+
+Every error and warning apiproof reports, from lint and every later command, including command-line usage errors, is a diagnostic. Diagnostics are written for agents: one should carry enough to fix the problem without re-reading the file.
+
+| Field | Always | Meaning |
+| --- | --- | --- |
+| `severity` | yes | `"error"` or `"warning"`. Only errors fail lint |
+| `code` | yes | Stable dotted identifier (table below). Never renamed once released; branch on this, not on `message` |
+| `message` | yes | One sentence: what is wrong |
+| `file` | yes | Path as given on the command line, with `/` separators on every OS; empty when not about a file |
+| `line`, `column` | when known | 1-based position of the offending key (or of its nearest existing parent, when a key is missing). Always present for invalid JSON |
+| `item_path` | yes | Folder and item names joined by `/`, e.g. `Users/Create user`; `""` for the collection root and for other files. An item with no name shows as `[n]` |
+| `item_index` | yes | Index path through the nested `item` arrays, e.g. `[0, 2]`; unambiguous even when names repeat or contain `/` |
+| `field` | yes | Location inside the item (or file): member names joined by `.`, array indexes as `[n]`, and keys that aren't plain `[A-Za-z0-9_-]` names quoted as `["key"]`, e.g. `x-assert.body["$.id"].lt`, `request.header[1]` |
+| `pointer` | yes | RFC 6901 JSON pointer from the file root, e.g. `/item/0/item/2/x-assert/body/$.id/lt` |
+| `expected` | usually | What would be valid |
+| `found` | usually | Compact JSON of the offending value or key (cut at 200 characters) |
+| `hint` | usually | A concrete fix, often copy-pasteable JSON, or a "did you mean" suggestion for near-miss names |
+| `spec` | usually | Anchor of the rule in this document, e.g. `SPEC.md#32-matchers` |
+
+Diagnostics are ordered by file, then document order. Output is deterministic.
+
+`--format json` prints one canonical JSON document ([section 11](#11-output-determinism)); fields with no value are omitted:
+
+```json
+{
+  "errors": 1,
+  "warnings": 0,
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "request.url_missing",
+      "message": "`request.url` is required",
+      "file": "tests/fixtures/invalid/missing-url.json",
+      "line": 12,
+      "column": 11,
+      "item_path": "Users/No URL",
+      "item_index": [0, 0],
+      "field": "request.url",
+      "pointer": "/item/0/item/0/request/url",
+      "expected": "a URL string, or an object with a `raw` string",
+      "hint": "add \"url\": \"{{base_url}}/path\"",
+      "spec": "SPEC.md#21-supported-fields"
+    }
+  ]
+}
+```
+
+The human format prints one header line, then the location and the details:
+
+```
+error[request.url_missing]: Users/No URL: request.url: `request.url` is required
+  --> tests/fixtures/invalid/missing-url.json:12:11
+  expected: a URL string, or an object with a `raw` string
+  hint: add "url": "{{base_url}}/path"
+  spec: SPEC.md#21-supported-fields
+```
+
+Command-line usage errors use the same shape, on stderr in human format, or on stdout as the JSON document above when `--format json` is among the arguments. `apiproof init --format json` prints `{"project_dir", "created", "skipped", "gitignore", "gitignore_added"}` on success.
+
+### 13.2 Codes
+
+| Code | Severity | Raised when |
+| --- | --- | --- |
+| `file.read` | error | A file can't be read |
+| `file.write` | error | A file can't be written |
+| `file.missing` | error | A project lacks `apiproof.json` or `collection.json` |
+| `project.not_found` | error | `PATH` is not a project directory or file |
+| `json.syntax` | error | The file is not valid JSON |
+| `collection.wrong_type` | error | A collection field has the wrong JSON type (e.g. `item` not an array, a header without a `key` string) |
+| `collection.name_missing` | error | `info` or `info.name` is missing |
+| `item.name_missing` | error | An item has no `name` |
+| `item.ambiguous` | error | An item has both `request` and `item` |
+| `item.empty` | error | An item has neither `request` nor `item` |
+| `item.duplicate_name` | warning | Two siblings share a name, making item paths ambiguous |
+| `request.method_invalid` | error | `method` isn't an upper-case HTTP method |
+| `request.url_missing` | error | `url` (or `url.raw`) is missing or empty |
+| `request.body_mode_invalid` | error | `body.mode` is unknown or not a string |
+| `variable.key_missing` | error | A collection variable has no `key` |
+| `script.ignored` | warning | A non-blank `event` script exists; it is kept but never run |
+| `auth.ignored` | warning | `auth` (other than `noauth`/`inherit`) is kept but not applied |
+| `body.unsupported_mode` | warning | Body mode `formdata`, `file` or `graphql`; the item can't be run |
+| `request.option_ignored` | warning | `protocolProfileBehavior`, `proxy` or `certificate` is kept but not applied |
+| `variable.dynamic` | warning | A Postman dynamic variable such as `{{$guid}}` is used |
+| `assert.wrong_type` | error | `x-assert`, `headers`, `body` or `capture` is not an object |
+| `assert.unknown_key` | error | Unknown key in `x-assert` or `schema_lite` |
+| `assert.status_invalid` | error | `status` isn't a code, a non-empty code array, or a class string |
+| `assert.unknown_operator` | error | Unknown matcher operator |
+| `assert.wrong_argument` | error | An operator's argument has the wrong type or value |
+| `assert.empty_matcher` | error | `{}` used as a matcher |
+| `assert.header_name_invalid` | error | A `headers` key isn't a valid HTTP header name |
+| `assert.capture_name_invalid` | error | A capture name doesn't match `[A-Za-z0-9_.-]+` |
+| `assert.capture_source_invalid` | error | A capture source is neither a JSONPath nor `header:<Name>` |
+| `assert.comparison_invalid` | error | `duration_ms` or a `len` object isn't a valid comparison object |
+| `assert.schema_lite_invalid` | error | `schema_lite` has a missing or invalid `type`, or `required`/`items` misplaced |
+| `volatile.wrong_type` | error | `x-volatile` isn't an array of strings |
+| `jsonpath.missing_root` | error | A JSONPath doesn't start with `$` |
+| `jsonpath.filter_unsupported` | error | A JSONPath uses a filter `[?(...)]` or script `[(...)]` |
+| `jsonpath.slice_unsupported` | error | A JSONPath uses a slice `[a:b]` |
+| `jsonpath.union_unsupported` | error | A JSONPath uses a union `[a,b]` |
+| `jsonpath.function_unsupported` | error | A JSONPath calls a function such as `length()` |
+| `jsonpath.syntax` | error | Any other JSONPath syntax error |
+| `config.wrong_type` | error | An `apiproof.json` field has the wrong type |
+| `config.field_missing` | error | `apiproof.json` lacks `version` or `name` |
+| `config.unknown_field` | warning | `apiproof.json` has a field this version doesn't know |
+| `config.version_unsupported` | error | `version` is not `MAJOR.MINOR`, or its major version is newer than apiproof's |
+| `env.wrong_type` | error | An environment file field has the wrong type, or a value has no `key` |
+| `env.secret_in_committed_file` | warning | A `"type": "secret"` value has a value in a committed (non-`.secrets.json`) environment file |
+| `init.root_not_found` | error | The directory given to `init` doesn't exist |
+| `cli.unknown_command` | error | Unknown subcommand |
+| `cli.unknown_option` | error | Unknown option for the command |
+| `cli.bad_value` | error | An option's value is missing or invalid |
+| `cli.unexpected_argument` | error | Too many positional arguments |
+
+New codes are added to this table in the same change that introduces them.

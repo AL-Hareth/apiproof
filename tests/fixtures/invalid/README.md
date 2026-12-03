@@ -1,12 +1,12 @@
 # Invalid fixtures
 
-Malformed collections for `apiproof lint` (Phase 1). Each file should produce at least the errors listed.
+Malformed collections for `apiproof lint` (Phase 1). Each file should produce at least the errors listed; `crates/apiproof-core/tests/lint.rs` checks the exact codes, fields and positions.
 
-| File | Expected lint errors |
-| --- | --- |
-| `bad-status.json` | `Bad status`: `x-assert.status` must be an integer, an array of integers, or a class like `"2xx"` |
-| `unknown-operator.json` | `Unknown operator`: unknown matcher operator `between` at `x-assert.body["$.status"]` |
-| `wrong-argument-type.json` | `Wrong argument`: `lt` needs a number at `x-assert.body["$.status"]`; empty operator object at `x-assert.body["$.code"]` |
-| `unsupported-jsonpath.json` | `Filter path`: JSONPath filters aren't supported (`$.items[?(@.id)]`); `status` doesn't start with `$` |
-| `missing-url.json` | `Users/No URL`: `request.url` is required |
-| `not-json.json` | Not valid JSON (exit code 2) |
+| File | Expected lint errors | Codes |
+| --- | --- | --- |
+| `bad-status.json` | `Bad status`: `x-assert.status` must be an integer, an array of integers, or a class like `"2xx"` | `assert.status_invalid` |
+| `unknown-operator.json` | `Unknown operator`: unknown matcher operator `between` at `x-assert.body["$.status"]` | `assert.unknown_operator` |
+| `wrong-argument-type.json` | `Wrong argument`: `lt` needs a number at `x-assert.body["$.status"]`; empty operator object at `x-assert.body["$.code"]` | `assert.wrong_argument`, `assert.empty_matcher` |
+| `unsupported-jsonpath.json` | `Filter path`: JSONPath filters aren't supported (`$.items[?(@.id)]`); `status` doesn't start with `$` | `jsonpath.filter_unsupported`, `jsonpath.missing_root` |
+| `missing-url.json` | `Users/No URL`: `request.url` is required | `request.url_missing` |
+| `not-json.json` | Not valid JSON (exit code 2) | `json.syntax` |
