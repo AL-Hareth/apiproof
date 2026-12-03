@@ -35,15 +35,15 @@ impl PositionIndex {
     /// The position of `pointer`, or of its nearest ancestor that exists in
     /// the text (useful when the diagnostic is about a missing key).
     pub fn lookup(&self, pointer: &str) -> Option<(usize, usize)> {
-        let mut p = pointer;
+        let mut current = pointer;
         loop {
-            if let Some(pos) = self.map.get(p) {
-                return Some(*pos);
+            if let Some(position) = self.map.get(current) {
+                return Some(*position);
             }
-            match p.rfind('/') {
-                Some(i) => p = &p[..i],
-                None => return None,
-            }
+            // Move to the parent by dropping the last `/segment`. The root
+            // pointer "" has no `/`, so the search ends there.
+            let last_slash = current.rfind('/')?;
+            current = &current[..last_slash];
         }
     }
 }

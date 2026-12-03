@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Language-agnostic API testing and docs for AI agents. Rust workspace; see docs/PLAN.md (phases) and docs/SPEC.md (formats).
 
-**Current state:** Phases 0 and 1 done: `apiproof-core` has the collection model, x-assert model, JSONPath parser, lint and init; the CLI has `lint` and `init`. Check PLAN.md's checkboxes to see which phase is next.
+**Current state:** Phases 0 and 1 done: `apiproof-core` has the collection model, x-assert model, JSONPath parser (parse only; the evaluator comes with the Phase 2 runner), lint and init; the CLI has `lint` and `init`. Check PLAN.md's checkboxes to see which phase is next.
 
 ## Rules
 - Small dependencies only. tokio is the only async runtime; no frameworks. Ask before adding any crate, and record it in DEPENDENCIES.md. PLAN.md's "Dependency policy" table lists the pre-approved crates (serde/serde_json with `preserve_order`, reqwest with rustls and default features off, lexopt, regex-lite); JSONPath, `{{var}}` templating, diffing and JUnit XML are written in-house.
@@ -23,7 +23,7 @@ Language-agnostic API testing and docs for AI agents. Rust workspace; see docs/P
   - Use full names (`entry`, `fields`, `loc`), not `v`, `o`, `e` or `at`. Put long example strings in a `const`.
 
 ## Commands
-- cargo fmt --all && cargo clippy --workspace --all-targets -- -D warnings
+- cargo fmt --all && cargo clippy --workspace --all-targets -- -D warnings   # CI uses `cargo fmt --all --check` and runs on Linux, macOS and Windows
 - cargo test --workspace
 - cargo test -p <crate> <test_name>   # single test, e.g. -p apiproof-fixture-server user_lifecycle
 - bash scripts/dep-budget.sh   # dependency budget check (budget lives in DEPENDENCIES.md)
@@ -36,6 +36,7 @@ Language-agnostic API testing and docs for AI agents. Rust workspace; see docs/P
 - `crates/apiproof-cli`: the binary.
 - `crates/apiproof-viewer`: hand-written static server on `tokio::net::TcpListener` serving `ui/` (vanilla HTML/CSS/JS, embedded with `include_str!`/`include_bytes!`, no build step, no CDN).
 - `tests/fixtures/`: project-shaped fixtures (`basic`, `folders-vars`, `matchers`, `postman-export`, `invalid`) plus `server/`, the `apiproof-fixture-server` crate (hand-written HTTP/1.1 on tokio; routes and test credentials are documented in its `lib.rs`). Fixture JSON must stay canonical; `server/tests/fixtures_format.rs` enforces it. See `tests/fixtures/README.md`.
+- Loading and saving go through `apiproof_core::json` (canonical form, SPEC.md §11; LF line endings via `.gitattributes`). `serde_json::Value` has no positions, so `positions.rs` rescans the source text to map JSON pointers to `line`/`column` for diagnostics.
 - Storage is Postman Collection v2.1 JSON with `x-*` extensions (`x-assert`, `x-volatile`, `x-meta`). The stored form is the loaded `serde_json::Value` tree (`preserve_order` + `arbitrary_precision`), saved back as-is, so a real Postman export round-trips byte-identical. `model::parse_collection` builds a read-only typed view with hand-written parsers that also emit lint diagnostics; nodes carry their `item` index path. Later phases write results into the tree in place (existing keys stay put, new keys append). Don't switch to derive + `#[serde(flatten)]` for collections: it reorders known keys on save. serde derive is fine for `apiproof.json`, environments and reports.
 - The repo is the source of truth. Postman is only an export target (`export-postman` generates `pm.test` scripts); edits made in Postman are not imported back.
 - Variable precedence: CLI `--var` > captured values > environment + its secrets file > collection variables.
