@@ -2,7 +2,7 @@
 
 Dec 2, 2026 · @Alhareth
 
-Build the tool in nine phases. Each phase ends with something that works and can be tested, so you can stop after any of them and still have a usable tool. `apiproof` is a placeholder name throughout.
+Build the tool in nine phases. Each phase ends with something that works and can be tested, so you can stop after any of them and still have a usable tool.
 
 ## How to use this plan with Claude Code
 
@@ -229,7 +229,7 @@ Language-agnostic API testing and docs for AI agents. Rust workspace; see docs/P
 
 Settle these before or during the phase listed.
 
-- [ ] **Name.** `apiproof` is a placeholder. Check that the crate name and GitHub org are free (Phase 0)
+- [x] **Name.** Settled: `apiproof` is the name (unused on crates.io); v0.1.0 shipped under it
 - [x] **`x-assert` placement.** Inline on each item. Settled in Phase 1: unknown keys survive Postman-shaped exports unchanged, so no sidecar file is needed
 - [x] **Auth flows.** A setup item that captures the token is enough; there is no built-in auth, and `auth` blocks stay warnings. Settled in Phase 2 (SPEC §2.2)
 - [x] **form-data and file uploads.** Deferred past the MVP; `run` fails such items with `run.body_unsupported`. Settled in Phase 2

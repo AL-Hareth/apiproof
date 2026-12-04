@@ -963,8 +963,6 @@ From [docs/PLAN.md](docs/PLAN.md):
   - Importing edits from Postman.
   - Setup and teardown hooks, and parallel runs.
 
-The name `apiproof` is still a placeholder and may change before the first release.
-
 ---
 
 ## License
