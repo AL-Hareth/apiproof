@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "apiproof-cli"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "apiproof-core",
  "apiproof-fixture-server",
@@ -16,7 +16,7 @@ dependencies = [
 
 [[package]]
 name = "apiproof-core"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "apiproof-fixture-server",
  "regex-lite",
@@ -28,7 +28,7 @@ dependencies = [
 
 [[package]]
 name = "apiproof-fixture-server"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "serde_json",
  "tokio",
@@ -36,7 +36,7 @@ dependencies = [
 
 [[package]]
 name = "apiproof-viewer"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "apiproof-core",
  "serde",

@@ -1,0 +1,218 @@
+# Builds release binaries and publishes them on GitHub Releases.
+#
+# - Push a tag like v0.1.0 (matching the workspace version in Cargo.toml) to
+#   build, test the installers, and publish the release.
+# - Run it by hand from the Actions tab ("Run workflow") for a dry run: the
+#   same builds and installer tests, but nothing is published.
+#
+# Asset names carry no version (apiproof-<target>.tar.gz), because install.sh
+# and install.ps1 download them from releases/latest/download/<name>. Keep
+# them stable.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Check version and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches the workspace version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME doesn't match the workspace version $version (expected v$version)"
+            exit 1
+          fi
+          echo "releasing v$version"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --workspace --locked
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: check
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, runner: ubuntu-latest, archive: tar.gz, smoke: true }
+          - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm, archive: tar.gz, smoke: true }
+          - { target: x86_64-apple-darwin, runner: macos-latest, archive: tar.gz, smoke: false }
+          - { target: aarch64-apple-darwin, runner: macos-latest, archive: tar.gz, smoke: true }
+          - { target: x86_64-pc-windows-msvc, runner: windows-latest, archive: zip, smoke: true }
+          - { target: aarch64-pc-windows-msvc, runner: windows-11-arm, archive: zip, smoke: true }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Install musl tools
+        if: contains(matrix.target, 'linux-musl')
+        shell: bash
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q musl-tools
+          # ring compiles C; point the cc crate at musl-gcc for this target.
+          echo "CC_$(echo '${{ matrix.target }}' | tr '-' '_')=musl-gcc" >> "$GITHUB_ENV"
+
+      - name: Put clang on PATH (ring needs it for Windows on Arm)
+        if: matrix.target == 'aarch64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          $llvm = 'C:\Program Files\LLVM\bin'
+          if (-not (Test-Path "$llvm\clang.exe")) {
+            choco install llvm -y --no-progress
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $llvm
+
+      - name: Build
+        run: cargo build --release --locked -p apiproof-cli --target ${{ matrix.target }}
+
+      - name: Smoke test
+        if: matrix.smoke
+        shell: bash
+        run: target/${{ matrix.target }}/release/apiproof --version
+
+      - name: Package (tar.gz)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          name=apiproof-${{ matrix.target }}
+          mkdir -p "dist/$name"
+          cp target/${{ matrix.target }}/release/apiproof README.md LICENSE-MIT LICENSE-APACHE "dist/$name/"
+          tar -czf "dist/$name.tar.gz" -C dist "$name"
+          rm -rf "dist/$name"
+
+      - name: Package (zip)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $name = 'apiproof-${{ matrix.target }}'
+          New-Item -ItemType Directory -Force -Path "dist\$name" | Out-Null
+          Copy-Item target\${{ matrix.target }}\release\apiproof.exe, README.md, LICENSE-MIT, LICENSE-APACHE -Destination "dist\$name"
+          Compress-Archive -Path "dist\$name" -DestinationPath "dist\$name.zip"
+          Remove-Item -Recurse -Force "dist\$name"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  skill:
+    name: Package the skill
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package
+        run: |
+          mkdir -p dist
+          tar -czf dist/apiproof-skill.tar.gz -C skill apiproof
+          (cd skill && zip -qr ../dist/apiproof-skill.zip apiproof)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skill
+          path: dist/*
+          if-no-files-found: error
+
+  installers:
+    name: Test installers on ${{ matrix.os }}
+    needs: [build, skill]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write SHA256SUMS
+        shell: bash
+        run: |
+          cd dist
+          if command -v sha256sum >/dev/null; then sha256sum -- * > SHA256SUMS; else shasum -a 256 -- * > SHA256SUMS; fi
+          cat SHA256SUMS
+
+      - name: install.sh
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          scratch=$(mktemp -d)
+          export APIPROOF_DOWNLOAD_URL="$PWD/dist"
+          export APIPROOF_INSTALL_DIR="$scratch/bin"
+          export APIPROOF_SKILL_DIR="$scratch/skills/apiproof"
+          # The same way users run it: piped into sh.
+          sh < install.sh
+          "$scratch/bin/apiproof" --version | grep -F "apiproof "
+          test -f "$scratch/skills/apiproof/SKILL.md"
+          test -f "$scratch/skills/apiproof/references/x-assert.md"
+
+      - name: install.ps1
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $scratch = Join-Path $env:RUNNER_TEMP 'apiproof-install'
+          $env:APIPROOF_DOWNLOAD_URL = Join-Path $PWD 'dist'
+          $env:APIPROOF_INSTALL_DIR = Join-Path $scratch 'bin'
+          $env:APIPROOF_SKILL_DIR = Join-Path $scratch 'skills\apiproof'
+          # The same way users run it: piped into Invoke-Expression.
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          $version = & (Join-Path $scratch 'bin\apiproof.exe') --version
+          if ($version -notlike 'apiproof *') { throw "unexpected version output: $version" }
+          if (-not (Test-Path (Join-Path $scratch 'skills\apiproof\SKILL.md'))) { throw 'skill not installed' }
+          Write-Host "ok: $version"
+
+  publish:
+    name: Publish the release
+    needs: [check, build, skill, installers]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write SHA256SUMS
+        run: |
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "apiproof $GITHUB_REF_NAME" \
+            --generate-notes

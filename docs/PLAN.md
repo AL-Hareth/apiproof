@@ -190,7 +190,7 @@ Done when: a PR that adds an endpoint without a test fails CI with a clear messa
 
 Goal: one-line install for people and for agents.
 
-- [ ] Prebuilt binaries for Linux, macOS and Windows (x86\_64 + arm64) on GitHub Releases; `cargo install apiproof`; a Homebrew tap
+- [ ] Prebuilt binaries for Linux, macOS and Windows (x86\_64 + arm64) on GitHub Releases; `cargo install apiproof`; a Homebrew tap (GitHub Releases done: `.github/workflows/release.yml` builds all six targets on `v*` tags, and `install.sh` / `install.ps1` install them with the skill; `cargo install apiproof` and Homebrew remain)
 - [ ] `plugin/`: a Claude Code plugin bundling the skill plus slash commands (`/api-discover`, `/api-test`, `/api-docs`)
 - [ ] A docs site for the project, built with `apiproof build` on its own example collection
 - [ ] A README with a demo GIF going from repo to agent run to shared docs site

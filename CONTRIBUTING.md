@@ -26,6 +26,26 @@ CI runs the same checks on Linux, macOS and Windows.
 - Files apiproof writes are deterministic: stable key order, 2-space indent, `\n` line endings, trailing newline.
 - Tests go with the code. Integration tests use the fixture server in `tests/fixtures/server`, never the network.
 
+## Releasing
+
+Releases are built and published by `.github/workflows/release.yml`.
+
+1. Bump `version` under `[workspace.package]` in `Cargo.toml` (for example to `0.2.0`), run `cargo build` so `Cargo.lock` follows, and commit.
+2. Optional: do a dry run. Open the Actions tab, pick **Release**, and click **Run workflow** on your branch. It builds all six targets and tests `install.sh` and `install.ps1` against the results, but publishes nothing.
+3. Tag the commit and push the tag:
+   ```bash
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+   The workflow:
+   - checks that the tag matches the workspace version
+   - runs the tests
+   - builds the binaries
+   - tests the installers
+   - publishes the release, with the archives, the skill, `SHA256SUMS` and generated notes
+
+Asset names have no version in them (`apiproof-<target>.tar.gz`), because the install scripts download `releases/latest/download/<asset>`. Don't rename them.
+
 ## License
 
 By contributing, you agree that your contributions are dual-licensed under MIT OR Apache-2.0, as described in `LICENSE-MIT` and `LICENSE-APACHE`, without any additional terms or conditions.
