@@ -109,14 +109,14 @@ Done when: lint catches every malformed fixture with a clear message, and round-
 
 Goal: `apiproof run` runs the collection against a live API and reports the results.
 
-- [ ] `{{var}}` resolution. Precedence: CLI `--var`, then captured values, then the environment plus its secrets file, then collection variables. Fail on unresolved variables with the item path
-- [ ] JSONPath subset parser and evaluator: `$`, `.key`, `['key']`, `[n]`, `[-n]`, `[*]`, `..key`. Leave filters out of the MVP
-- [ ] Matchers: equals, `exists`, `absent`, `type:string|number|…`, `contains`, `regex:`, `< > <= >=`, `len`, `one_of`
-- [ ] Send requests with `reqwest on tokio`: timeouts, redirects off by default, TLS on, `--insecure` as an explicit opt-in
-- [ ] Run in document order with captures passing between requests. Filter with `--folder` and `--item`. Add `--bail`
-- [ ] Safety: only send to hosts listed in `allowed_hosts` (localhost by default); anything else needs `--allow-host`. Ask for confirmation before DELETE, PUT and PATCH against non-local hosts unless `--yes` is passed
-- [ ] Reporters: human output with colors and a diff on failure, `--format json`, and `--junit path.xml`
-- [ ] Exit codes: 0 all passed, 1 tests failed, 2 config or lint error, 3 network error
+- [x] `{{var}}` resolution. Precedence: CLI `--var`, then captured values, then the environment plus its secrets file, then collection variables. Fail on unresolved variables with the item path
+- [x] JSONPath subset parser and evaluator: `$`, `.key`, `['key']`, `[n]`, `[-n]`, `[*]`, `..key`. Leave filters out of the MVP
+- [x] Matchers: equals, `exists`, `absent`, `type:string|number|…`, `contains`, `regex:`, `< > <= >=`, `len`, `one_of`
+- [x] Send requests with `reqwest on tokio`: timeouts, redirects off by default, TLS on, `--insecure` as an explicit opt-in
+- [x] Run in document order with captures passing between requests. Filter with `--folder` and `--item`. Add `--bail`
+- [x] Safety: only send to hosts listed in `allowed_hosts` (localhost by default); anything else needs `--allow-host`. Ask for confirmation before DELETE, PUT and PATCH against non-local hosts unless `--yes` is passed
+- [x] Reporters: human output with colors and a diff on failure, `--format json`, and `--junit path.xml`
+- [x] Exit codes: 0 all passed, 1 tests failed, 2 config or lint error, 3 network error
 
 Done when: the fixture suite passes against the test server, and failures show expected vs. actual with the JSONPath.
 
@@ -230,8 +230,8 @@ Settle these before or during the phase listed.
 
 - [ ] **Name.** `apiproof` is a placeholder. Check that the crate name and GitHub org are free (Phase 0)
 - [x] **`x-assert` placement.** Inline on each item. Settled in Phase 1: unknown keys survive Postman-shaped exports unchanged, so no sidecar file is needed
-- [ ] **Auth flows.** Is a "setup" folder that runs first and captures the token enough, or does OAuth2 client-credentials need built-in support? (Phase 2)
-- [ ] **form-data and file uploads.** In the MVP, or deferred? (Phase 2)
+- [x] **Auth flows.** A setup item that captures the token is enough; there is no built-in auth, and `auth` blocks stay warnings. Settled in Phase 2 (SPEC §2.2)
+- [x] **form-data and file uploads.** Deferred past the MVP; `run` fails such items with `run.body_unsupported`. Settled in Phase 2
 - [ ] **Committing recorded examples.** Commit them by default (shareable docs) or keep them opt-in (smaller diffs)? (Phase 3)
 
 Later, after Phase 8:

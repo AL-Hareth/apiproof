@@ -1,13 +1,14 @@
 //! End-to-end tests of the `apiproof` binary.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
 
 fn apiproof(args: &[&str], cwd: Option<&Path>) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_apiproof"));
-    cmd.args(args);
+    // No terminal on stdin, so `run` never prompts for confirmation.
+    cmd.args(args).stdin(Stdio::null());
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
@@ -191,4 +192,179 @@ fn init_defaults_name_to_directory_and_reports_bad_root() {
     assert_eq!(out.status.code(), Some(2));
     let v: Value = serde_json::from_str(&stdout(&out)).unwrap();
     assert_eq!(v["diagnostics"][0]["code"], "init.root_not_found");
+}
+
+/// Starts a fixture server on a background thread and returns its base URL.
+/// The server lives until the test process exits.
+fn fixture_server() -> String {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async move {
+            let server = apiproof_fixture_server::spawn().await.unwrap();
+            sender.send(server.base_url()).unwrap();
+            std::future::pending::<()>().await;
+        });
+    });
+    receiver.recv().unwrap()
+}
+
+fn json(o: &Output) -> Value {
+    serde_json::from_str(&stdout(o)).unwrap_or_else(|e| panic!("{e}: {}", stdout(o)))
+}
+
+#[test]
+fn run_basic_passes() {
+    let base_url = format!("base_url={}", fixture_server());
+    let out = apiproof(&["run", &fixture("basic"), "--var", &base_url], None);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains("PASS  POST    Create user  201"), "{text}");
+    assert!(
+        text.contains("passed: 5 passed, 0 failed, 0 network errors, 0 not run"),
+        "{text}"
+    );
+}
+
+#[test]
+fn run_json_report() {
+    let base_url = format!("base_url={}", fixture_server());
+    let out = apiproof(
+        &[
+            "run",
+            &fixture("basic"),
+            "--var",
+            &base_url,
+            "--item",
+            "Health",
+            "--format",
+            "json",
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(0));
+    let report = json(&out);
+    assert_eq!(report["exit_code"], 0);
+    assert_eq!(report["env"], "local");
+    assert_eq!(report["items"][0]["item_path"], "Health");
+    assert_eq!(report["items"][0]["outcome"], "passed");
+    assert_eq!(report["items"][0]["status"], 200);
+}
+
+#[test]
+fn run_failure_writes_junit_and_exits_1() {
+    let base_url = format!("base_url={}", fixture_server());
+    let dir = temp_dir("run-failure");
+    let project = dir.join("project");
+    std::fs::create_dir_all(project.join("environments")).unwrap();
+    for file in [
+        "apiproof.json",
+        "environments/local.json",
+        "environments/local.secrets.json",
+    ] {
+        std::fs::copy(Path::new(&fixture("basic")).join(file), project.join(file)).unwrap();
+    }
+    let collection = std::fs::read_to_string(fixture("basic/collection.json"))
+        .unwrap()
+        .replace("\"status\": 404", "\"status\": 200");
+    std::fs::write(project.join("collection.json"), collection).unwrap();
+    let junit = dir.join("report.xml");
+    let out = apiproof(
+        &[
+            "run",
+            project.to_str().unwrap(),
+            "--var",
+            &base_url,
+            "--junit",
+            junit.to_str().unwrap(),
+        ],
+        None,
+    );
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(
+        text.contains("FAIL  GET     Get missing user  404"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "error[check.status]: Get missing user: x-assert.status: expected status 200, got 404"
+        ),
+        "{text}"
+    );
+    let xml = std::fs::read_to_string(&junit).unwrap();
+    assert!(xml.contains("<failure type=\"check.status\""), "{xml}");
+    assert!(!xml.contains("correct-horse"), "{xml}");
+}
+
+#[test]
+fn run_network_error_exits_3() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base_url = format!("base_url=http://{}", listener.local_addr().unwrap());
+    drop(listener);
+    let out = apiproof(
+        &["run", &fixture("basic"), "--var", &base_url, "--bail"],
+        None,
+    );
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(3), "{text}");
+    assert!(text.contains("error[http.connect]"), "{text}");
+    assert!(
+        text.contains("SKIP  POST    Login  (not run: --bail)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn run_refuses_unconfirmed_remote_changes() {
+    let dir = temp_dir("run-confirm");
+    std::fs::create_dir_all(dir.join("environments")).unwrap();
+    for file in ["apiproof.json", "environments/local.json"] {
+        std::fs::copy(Path::new(&fixture("basic")).join(file), dir.join(file)).unwrap();
+    }
+    let collection = r#"{"info": {"name": "Remote", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"}, "item": [{"name": "Delete", "request": {"method": "DELETE", "url": "{{base_url}}/users/1"}}]}"#;
+    std::fs::write(dir.join("collection.json"), collection).unwrap();
+    let out = apiproof(
+        &[
+            "run",
+            dir.to_str().unwrap(),
+            "--var",
+            "base_url=http://api.example.com",
+            "--allow-host",
+            "api.example.com",
+            "--format",
+            "json",
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(2));
+    let report = json(&out);
+    assert_eq!(
+        report["diagnostics"][0]["code"],
+        "run.confirmation_required"
+    );
+    assert_eq!(
+        report["diagnostics"][0]["hint"],
+        "re-run with --yes if changing data on this host is intended"
+    );
+}
+
+#[test]
+fn run_usage_errors_are_diagnostics() {
+    for (args, code) in [
+        (vec!["run", "--var", "no-equals-sign"], "cli.bad_value"),
+        (vec!["run", "--timeout", "0"], "cli.bad_value"),
+        (vec!["run", "--bial"], "cli.unknown_option"),
+    ] {
+        let mut args = args.clone();
+        args.extend(["--format", "json"]);
+        let out = apiproof(&args, None);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(json(&out)["diagnostics"][0]["code"], code, "{args:?}");
+    }
+    let out = apiproof(&["run", "--bial", "--format", "json"], None);
+    assert_eq!(json(&out)["diagnostics"][0]["hint"], "did you mean --bail?");
 }

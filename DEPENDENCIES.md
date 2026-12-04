@@ -12,22 +12,19 @@ apiproof stays small on purpose. This file lists every direct dependency and why
 
 ## Budget
 
-**Budget: 60 crates**
+**Budget: 110 crates**
 
 `scripts/dep-budget.sh` counts unique third-party crates in `cargo tree --workspace -e normal,build,dev` for the host platform (workspace crates excluded) and fails if the count is over the budget above. CI runs it on Linux, macOS and Windows. Raising the budget needs a reason in the PR description.
+
+History: 60 in Phase 0 (23 used). Raised to 110 in Phase 2: reqwest with rustls brings the count to 97. About 20 of those are `url`'s IDNA/ICU crates and about 10 are rustls, ring and webpki-roots; reqwest requires `url`, and HTTPS needs TLS.
 
 ## Direct dependencies
 
 | Crate | Used by | Why | Alternative considered |
 | --- | --- | --- | --- |
-| `tokio` (default features off; `rt`, `net`, `io-util`, `macros`, `sync`, `time`) | `apiproof-fixture-server` | The one async runtime. Fixture server today; runner (via reqwest) and viewer server later | `async-std`, `smol`: ruled out by the single-runtime rule |
+| `tokio` (default features off; `rt`, `net`, `io-util`, `macros`, `sync`, `time`) | `apiproof-core`, `apiproof-cli`, `apiproof-fixture-server` | The one async runtime: the runner (under reqwest), the CLI's `current_thread` runtime, the fixture server, and the viewer server later | `async-std`, `smol`: ruled out by the single-runtime rule |
 | `serde_json` (`preserve_order`, `arbitrary_precision`) | `apiproof-core`, `apiproof-cli`, `apiproof-fixture-server` | The collection's stored form and all JSON I/O. `preserve_order` keeps key order so saved files round-trip; `arbitrary_precision` keeps each number's original text (SPEC §11) | `json`, `tinyjson`: lose key order or serde integration |
 | `serde` (`derive`) | `apiproof-core` | Typed `apiproof.json` and environment files, and serializing lint reports. Collections are *not* derived (see CLAUDE.md). Adds `serde` and `serde_derive`; syn, quote and proc-macro2 were already in the tree via tokio-macros | Hand-written conversions: more code for no gain |
+| `reqwest` 0.12 (default features off; `rustls-tls-webpki-roots`) | `apiproof-core` | HTTP client for `run`. rustls uses the `ring` backend, so no C toolchain or cmake is needed on Windows. Bundled webpki roots make TLS behave the same on every OS. No cookies, compression or JSON helpers: apiproof parses bodies itself | Hand-written HTTP/1.1 on tokio + tokio-rustls: fewer crates, but about 400 more lines to own (chunked encoding, redirects, timeouts) |
+| `regex-lite` | `apiproof-core` | The `regex` matcher (SPEC §3.2), compiled when a collection is parsed | `regex`: much larger, with Unicode tables we don't need |
 | `lexopt` | `apiproof-cli` | Tiny argument parser for the subcommands | `clap`: much larger; reconsider only if subcommands grow complex |
-
-## Planned (approved in docs/PLAN.md, not added yet)
-
-| Crate | Phase | Why |
-| --- | --- | --- |
-| `reqwest` (rustls, default features off) | 2 | HTTP client on tokio |
-| `regex-lite` | 2 | `regex` matcher; much smaller than `regex` |

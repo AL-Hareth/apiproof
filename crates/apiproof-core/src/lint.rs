@@ -91,7 +91,7 @@ pub fn lint_path(path: &Path) -> LintReport {
 
 /// Finds the project directory: `path` itself if it holds `collection.json`
 /// or `apiproof.json`, else `path/.apiproof`.
-fn resolve_project_dir(path: &Path) -> Result<PathBuf, Box<Diagnostic>> {
+pub fn resolve_project_dir(path: &Path) -> Result<PathBuf, Box<Diagnostic>> {
     let holds_project =
         |p: &Path| p.join("collection.json").is_file() || p.join("apiproof.json").is_file();
     if path.is_dir() && holds_project(path) {

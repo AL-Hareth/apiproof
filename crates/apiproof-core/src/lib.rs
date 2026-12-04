@@ -9,14 +9,23 @@
 //! what gets written back; [`model`] parses a typed view of it.
 
 pub mod assert;
+pub mod check;
 pub mod config;
 pub mod diagnostic;
+pub mod diff;
+pub mod execute;
+pub mod http;
 pub mod init;
 pub mod json;
 pub mod jsonpath;
 pub mod lint;
+pub mod matcher;
 pub mod model;
 pub mod positions;
+pub mod report;
+pub mod runner;
+pub mod safety;
+pub mod vars;
 
 pub use diagnostic::{Diagnostic, Severity};
 

@@ -1,7 +1,9 @@
-//! The JSONPath subset from docs/SPEC.md §9: parsing only. The evaluator
-//! arrives with the runner in Phase 2.
+//! The JSONPath subset from docs/SPEC.md §9: the parser, and the evaluator
+//! the runner uses to find values in a response body.
 
 use std::fmt;
+
+use serde_json::Value;
 
 use crate::diagnostic::codes;
 
@@ -50,6 +52,75 @@ impl JsonPath {
             source,
         }
         .parse()
+    }
+}
+
+impl JsonPath {
+    /// Every value the path matches in `root`, in document order. An empty
+    /// list means the path matched nothing.
+    pub fn eval<'a>(&self, root: &'a Value) -> Vec<&'a Value> {
+        let mut current = vec![root];
+        for segment in &self.segments {
+            let mut next = Vec::new();
+            for value in current {
+                apply_segment(segment, value, &mut next);
+            }
+            current = next;
+        }
+        current
+    }
+}
+
+/// Adds what one segment selects from `value` to `out`.
+fn apply_segment<'a>(segment: &Segment, value: &'a Value, out: &mut Vec<&'a Value>) {
+    match segment {
+        Segment::Child(key) => {
+            if let Some(child) = value.get(key.as_str()) {
+                out.push(child);
+            }
+        }
+        Segment::Index(index) => {
+            if let Some(element) = array_element(value, *index) {
+                out.push(element);
+            }
+        }
+        Segment::Wildcard => match value {
+            Value::Array(elements) => out.extend(elements),
+            Value::Object(fields) => out.extend(fields.values()),
+            _ => {}
+        },
+        Segment::Descendant(key) => collect_descendants(key, value, out),
+    }
+}
+
+/// `[n]` counts from the start, `[-n]` from the end.
+fn array_element(value: &Value, index: i64) -> Option<&Value> {
+    let elements = value.as_array()?;
+    let len = elements.len() as i64;
+    let position = if index < 0 { len + index } else { index };
+    if position < 0 {
+        return None;
+    }
+    elements.get(position as usize)
+}
+
+/// `..key`: every member named `key` at any depth, parents before children.
+fn collect_descendants<'a>(key: &str, value: &'a Value, out: &mut Vec<&'a Value>) {
+    match value {
+        Value::Object(fields) => {
+            for (name, child) in fields {
+                if name == key {
+                    out.push(child);
+                }
+                collect_descendants(key, child, out);
+            }
+        }
+        Value::Array(elements) => {
+            for element in elements {
+                collect_descendants(key, element, out);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -378,6 +449,65 @@ mod tests {
         assert_eq!(code("$.*"), codes::JSONPATH_SYNTAX);
         assert_eq!(code("$[\"a\"]"), codes::JSONPATH_SYNTAX);
         assert_eq!(code("$['a"), codes::JSONPATH_SYNTAX);
+    }
+
+    /// The example document from SPEC.md §9.
+    fn spec_document() -> Value {
+        serde_json::json!({
+            "items": [ { "id": "a", "tags": ["x"] }, { "id": "b", "tags": [] } ],
+            "total": 2
+        })
+    }
+
+    fn eval(path: &str, root: &Value) -> Vec<Value> {
+        let path = JsonPath::parse(path).unwrap();
+        path.eval(root).into_iter().cloned().collect()
+    }
+
+    #[test]
+    fn eval_spec_examples() {
+        let doc = spec_document();
+        assert_eq!(eval("$.items[*].id", &doc), ["a", "b"]);
+        assert_eq!(eval("$.items[-1].tags", &doc), [serde_json::json!([])]);
+        assert_eq!(eval("$..id", &doc), ["a", "b"]);
+        assert!(eval("$.missing", &doc).is_empty());
+    }
+
+    #[test]
+    fn eval_each_segment() {
+        let doc = spec_document();
+        assert_eq!(eval("$", &doc), std::slice::from_ref(&doc));
+        assert_eq!(eval("$.total", &doc), [2]);
+        assert_eq!(eval("$['total']", &doc), [2]);
+        assert_eq!(eval("$.items[0].id", &doc), ["a"]);
+        assert_eq!(eval("$.items[0].tags[0]", &doc), ["x"]);
+        assert!(eval("$.items[2]", &doc).is_empty());
+        assert!(eval("$.items[-3]", &doc).is_empty());
+        assert!(eval("$.total[0]", &doc).is_empty());
+        assert!(eval("$.total.id", &doc).is_empty());
+    }
+
+    #[test]
+    fn wildcard_over_object_values() {
+        let doc = serde_json::json!({"a": 1, "b": {"c": 2}});
+        assert_eq!(
+            eval("$[*]", &doc),
+            [serde_json::json!(1), serde_json::json!({"c": 2})]
+        );
+        assert!(eval("$.a[*]", &doc).is_empty());
+    }
+
+    #[test]
+    fn descendant_includes_nested_matches_in_document_order() {
+        let doc = serde_json::json!({"id": 1, "child": {"id": 2, "list": [{"id": 3}]}});
+        assert_eq!(eval("$..id", &doc), [1, 2, 3]);
+        assert_eq!(eval("$.child..id", &doc), [2, 3]);
+    }
+
+    #[test]
+    fn null_values_count_as_matches() {
+        let doc = serde_json::json!({"bio": null});
+        assert_eq!(eval("$.bio", &doc), [Value::Null]);
     }
 
     #[test]

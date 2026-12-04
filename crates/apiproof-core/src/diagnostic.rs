@@ -259,6 +259,7 @@ pub mod codes {
     pub const ASSERT_CAPTURE_SOURCE_INVALID: &str = "assert.capture_source_invalid";
     pub const ASSERT_COMPARISON_INVALID: &str = "assert.comparison_invalid";
     pub const ASSERT_SCHEMA_LITE_INVALID: &str = "assert.schema_lite_invalid";
+    pub const ASSERT_REGEX_INVALID: &str = "assert.regex_invalid";
     pub const VOLATILE_WRONG_TYPE: &str = "volatile.wrong_type";
 
     // JSONPath
@@ -276,9 +277,34 @@ pub mod codes {
     pub const CONFIG_VERSION_UNSUPPORTED: &str = "config.version_unsupported";
     pub const ENV_WRONG_TYPE: &str = "env.wrong_type";
     pub const ENV_SECRET_IN_COMMITTED_FILE: &str = "env.secret_in_committed_file";
+    pub const ENV_NOT_FOUND: &str = "env.not_found";
 
     // init
     pub const INIT_ROOT_NOT_FOUND: &str = "init.root_not_found";
+
+    // run: before sending
+    pub const VARIABLE_UNRESOLVED: &str = "variable.unresolved";
+    pub const RUN_FILTER_NO_MATCH: &str = "run.filter_no_match";
+    pub const RUN_HOST_NOT_ALLOWED: &str = "run.host_not_allowed";
+    pub const RUN_CONFIRMATION_REQUIRED: &str = "run.confirmation_required";
+    pub const RUN_BODY_UNSUPPORTED: &str = "run.body_unsupported";
+    pub const RUN_URL_INVALID: &str = "run.url_invalid";
+    pub const RUN_HEADER_INVALID: &str = "run.header_invalid";
+
+    // run: checking the response
+    pub const CHECK_STATUS: &str = "check.status";
+    pub const CHECK_HEADER: &str = "check.header";
+    pub const CHECK_BODY: &str = "check.body";
+    pub const CHECK_NOT_JSON: &str = "check.not_json";
+    pub const CHECK_DURATION: &str = "check.duration";
+    pub const CHECK_SCHEMA_LITE: &str = "check.schema_lite";
+    pub const CHECK_CAPTURE: &str = "check.capture";
+
+    // run: network
+    pub const HTTP_CONNECT: &str = "http.connect";
+    pub const HTTP_TIMEOUT: &str = "http.timeout";
+    pub const HTTP_TLS: &str = "http.tls";
+    pub const HTTP_OTHER: &str = "http.other";
 
     // Command line
     pub const CLI_UNKNOWN_COMMAND: &str = "cli.unknown_command";
@@ -319,6 +345,7 @@ pub mod codes {
         ASSERT_CAPTURE_SOURCE_INVALID,
         ASSERT_COMPARISON_INVALID,
         ASSERT_SCHEMA_LITE_INVALID,
+        ASSERT_REGEX_INVALID,
         VOLATILE_WRONG_TYPE,
         JSONPATH_MISSING_ROOT,
         JSONPATH_FILTER_UNSUPPORTED,
@@ -332,7 +359,26 @@ pub mod codes {
         CONFIG_VERSION_UNSUPPORTED,
         ENV_WRONG_TYPE,
         ENV_SECRET_IN_COMMITTED_FILE,
+        ENV_NOT_FOUND,
         INIT_ROOT_NOT_FOUND,
+        VARIABLE_UNRESOLVED,
+        RUN_FILTER_NO_MATCH,
+        RUN_HOST_NOT_ALLOWED,
+        RUN_CONFIRMATION_REQUIRED,
+        RUN_BODY_UNSUPPORTED,
+        RUN_URL_INVALID,
+        RUN_HEADER_INVALID,
+        CHECK_STATUS,
+        CHECK_HEADER,
+        CHECK_BODY,
+        CHECK_NOT_JSON,
+        CHECK_DURATION,
+        CHECK_SCHEMA_LITE,
+        CHECK_CAPTURE,
+        HTTP_CONNECT,
+        HTTP_TIMEOUT,
+        HTTP_TLS,
+        HTTP_OTHER,
         CLI_UNKNOWN_COMMAND,
         CLI_UNKNOWN_OPTION,
         CLI_BAD_VALUE,
@@ -356,6 +402,8 @@ pub mod spec {
     pub const JSONPATH: &str = "SPEC.md#9-jsonpath-subset";
     pub const VERSIONING: &str = "SPEC.md#12-versioning-and-changelog";
     pub const LINT: &str = "SPEC.md#13-lint-and-diagnostics";
+    pub const RUNNING: &str = "SPEC.md#14-running";
+    pub const EXIT_CODES: &str = "SPEC.md#10-exit-codes";
 }
 
 #[cfg(test)]

@@ -152,6 +152,22 @@ fn unsupported_jsonpath() {
 }
 
 #[test]
+fn bad_regex() {
+    let r = lint("invalid/bad-regex.json");
+    assert_eq!(
+        summary(&r),
+        [(
+            codes::ASSERT_REGEX_INVALID,
+            "Bad regex",
+            "x-assert.body[\"$.status\"].regex",
+            16,
+            13
+        )]
+    );
+    assert_eq!(r.diagnostics[0].found.as_deref(), Some("\"^(ok\""));
+}
+
+#[test]
 fn missing_url() {
     let r = lint("invalid/missing-url.json");
     assert_eq!(
@@ -183,7 +199,7 @@ fn every_invalid_fixture_fails() {
         .filter(|n| n.ends_with(".json"))
         .collect();
     names.sort();
-    assert_eq!(names.len(), 6, "{names:?}");
+    assert_eq!(names.len(), 7, "{names:?}");
     for n in names {
         assert!(
             lint(&format!("invalid/{n}")).has_errors(),

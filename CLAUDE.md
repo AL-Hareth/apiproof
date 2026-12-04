@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Language-agnostic API testing and docs for AI agents. Rust workspace; see docs/PLAN.md (phases) and docs/SPEC.md (formats).
 
-**Current state:** Phases 0 and 1 done: `apiproof-core` has the collection model, x-assert model, JSONPath parser (parse only; the evaluator comes with the Phase 2 runner), lint and init; the CLI has `lint` and `init`. Check PLAN.md's checkboxes to see which phase is next.
+**Current state:** Phases 0–2 done: `apiproof-core` has the collection model, x-assert model, JSONPath, lint, init, templating and the runner; the CLI has `lint`, `init` and `run`. Check PLAN.md's checkboxes to see which phase is next.
 
 ## Rules
 - Small dependencies only. tokio is the only async runtime; no frameworks. Ask before adding any crate, and record it in DEPENDENCIES.md. PLAN.md's "Dependency policy" table lists the pre-approved crates (serde/serde_json with `preserve_order`, reqwest with rustls and default features off, lexopt, regex-lite); JSONPath, `{{var}}` templating, diffing and JUnit XML are written in-house.
@@ -29,10 +29,10 @@ Language-agnostic API testing and docs for AI agents. Rust workspace; see docs/P
 - bash scripts/dep-budget.sh   # dependency budget check (budget lives in DEPENDENCIES.md)
 - cargo run -p apiproof-fixture-server -- --port 8787   # fixture API by hand; tests use apiproof_fixture_server::spawn()
 - cargo run -p apiproof-cli -- lint tests/fixtures/invalid/unknown-operator.json   # see diagnostics; add --format json
-- cargo run -p apiproof-cli -- run --env local tests/fixtures/basic   # once Phase 2 lands
+- cargo run -p apiproof-cli -- run tests/fixtures/basic --var base_url=http://127.0.0.1:8787   # with the fixture server running; add --format json
 
 ## Architecture (see PLAN.md "Layout")
-- `crates/apiproof-core`: model, lint, JSONPath, templating, assertions, runner. Must stay usable without the CLI, because a later MCP server will reuse it.
+- `crates/apiproof-core`: model, lint, JSONPath, templating, assertions, runner. Must stay usable without the CLI, because a later MCP server will reuse it. A run is `runner::load_run` (load, lint, filters, scope, preflight: nothing sent on error), then `execute::execute` (async, per item: `vars` → `safety` → `http` → `check`/`matcher`), producing a `report::RunReport`. The core never prompts: the CLI asks about `RunPlan::confirmations()`.
 - `crates/apiproof-cli`: the binary.
 - `crates/apiproof-viewer`: hand-written static server on `tokio::net::TcpListener` serving `ui/` (vanilla HTML/CSS/JS, embedded with `include_str!`/`include_bytes!`, no build step, no CDN).
 - `tests/fixtures/`: project-shaped fixtures (`basic`, `folders-vars`, `matchers`, `postman-export`, `invalid`) plus `server/`, the `apiproof-fixture-server` crate (hand-written HTTP/1.1 on tokio; routes and test credentials are documented in its `lib.rs`). Fixture JSON must stay canonical; `server/tests/fixtures_format.rs` enforces it. See `tests/fixtures/README.md`.

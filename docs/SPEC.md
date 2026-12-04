@@ -19,6 +19,7 @@ Contents:
 11. [Output determinism](#11-output-determinism)
 12. [Versioning and changelog](#12-versioning-and-changelog)
 13. [Lint and diagnostics](#13-lint-and-diagnostics)
+14. [Running](#14-running)
 
 ---
 
@@ -86,8 +87,8 @@ The test fixtures under `tests/fixtures/<name>/` in the apiproof repo use the sa
 These fields are loaded and written back unchanged, but apiproof does not act on them in the MVP. `apiproof lint` reports a **warning** for each one.
 
 - `event` (pre-request and test scripts). apiproof never executes JavaScript.
-- `auth` at any level. Use a header with a `{{token}}` variable instead. Whether to apply `auth` is decided in Phase 2.
-- `body` modes `formdata`, `file` and `graphql`. Deferred; items using them can't be run.
+- `auth` at any level. apiproof has no built-in auth: a setup item logs in and captures the token (`"capture": {"token": "$.token"}`), and later items send `Authorization: Bearer {{token}}` as a header. Decided in Phase 2.
+- `body` modes `formdata`, `file` and `graphql`. Deferred past the MVP; `run` fails such an item with `run.body_unsupported` and sends nothing.
 - `protocolProfileBehavior`, `proxy`, `certificate`.
 
 ### 2.3 Unknown fields
@@ -280,7 +281,7 @@ A matcher is one of:
 Rules:
 
 - An unknown operator, a wrong argument type (for example `{"lt": "5"}`) or an empty operator object is a **lint error**. `absent` only accepts `true`.
-- `regex` patterns are only type-checked by lint until the runner lands (Phase 2); invalid pattern syntax is then reported when the collection is loaded.
+- `regex` patterns are compiled when the collection is loaded, so `lint` reports invalid syntax as `assert.regex_invalid`.
 - If a JSONPath matches nothing, every operator except `exists: false` and `absent: true` fails with "path not found".
 - If a JSONPath matches several values (`[*]`, `..key`), the matcher must pass for **every** matched value. `exists` and `absent` look at the match count instead.
 - Header matchers see header values as strings. Use `regex` or `contains` for partial checks.
@@ -534,76 +535,7 @@ The spec version is `MAJOR.MINOR`. Until 1.0, any minor version may change forma
 
 - **0.1** (2026-12-02): Initial draft (Phase 0).
 - **0.1, Phase 1 amendment** (2026-12-02): Added §13 (lint and diagnostics), the `init` file contents (§1), the stored-tree note and lenient reads (§2.3, §2.4), stricter `x-assert` rules (§3, §3.2), and the number and BOM notes (§11). No file format changed, so the version stays 0.1.
-p='docs/SPEC.md'; s=open(p).read()
-def rep(old,new):
-    global s
-    assert old in s, old[:60]
-    s=s.replace(old,new,1)
-
-rep("""12. [Versioning and changelog](#12-versioning-and-changelog)
-""","""12. [Versioning and changelog](#12-versioning-and-changelog)
-13. [Lint and diagnostics](#13-lint-and-diagnostics)
-""")
-
-rep("""The test fixtures under `tests/fixtures/<name>/` in the apiproof repo use the same layout, minus the `.apiproof` directory level.""",
-"""`init` takes the project root (default: the current directory) and an optional `--name` (default: the root directory's name). It creates only the files that don't exist yet and never overwrites one, so running it again is safe. It writes these files, all deterministic (no random IDs):
-
-| File | Contents |
-| --- | --- |
-| `apiproof.json` | `{"version": "0.1", "name": <name>, "default_env": "local", "allowed_hosts": ["localhost", "127.0.0.1", "[::1]"], "redaction": {"headers": [], "body_paths": [], "patterns": []}}` |
-| `collection.json` | `{"info": {"name": <name>, "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"}, "item": []}` |
-| `environments/local.json` | `{"name": "local", "values": [{"key": "base_url", "value": "http://localhost:8080", "type": "default", "enabled": true}], "_postman_variable_scope": "environment"}` |
-| `environments/local.secrets.json` | `{"name": "local", "values": []}` |
-| `inventory.json` | `{"version": "0.1", "endpoints": []}` |
-
-`runs/` and `site/` are created by the commands that write to them. In `.gitignore`, only missing entries are appended, and the `# apiproof` header is added only if it isn't already there.
-
-The test fixtures under `tests/fixtures/<name>/` in the apiproof repo use the same layout, minus the `.apiproof` directory level.""")
-
-rep("""### 2.3 Unknown fields
-
-Every object in the collection keeps fields it doesn't recognize, in their original position. Loading and saving a collection MUST NOT change it, other than the normalization in [section 11](#11-output-determinism).""",
-"""### 2.3 Unknown fields
-
-Every object in the collection keeps fields it doesn't recognize, in their original position. Loading and saving a collection MUST NOT change it, other than the normalization in [section 11](#11-output-determinism).
-
-Implementation note: apiproof stores a collection as the loaded JSON tree (with key order and number text preserved) and saves that tree back, so known and unknown fields alike keep their position. The typed model used by lint and the runner is a read-only view parsed from the tree. Changes (recorded examples, `x-meta`) are made to the tree in place: existing keys keep their position, new keys are appended.
-
-### 2.4 Shorthands and lenient reads
-
-These Postman forms are accepted as they appear in real exports:
-
-- `"request": "<url>"` is a `GET` to that URL.
-- `"body": {}` (no `mode`) and `"header": null` mean no body and no headers.
-- A missing header, query or urlencoded `value` (or `null`) is the empty string.
-- `description` may be a string or an object with `content`.
-- Saved `response` examples are read leniently; malformed fields in them are kept but not reported.""")
-rep("### 2.4 Example","### 2.5 Example")
-
-rep("""Keys of `headers`, `body` and `capture` are checked in document order, and every failure is reported, not just the first.""",
-"""Keys of `headers`, `body` and `capture` are checked in document order, and every failure is reported, not just the first.
-
-Any other key inside `x-assert` is a lint error (`assert.unknown_key`). `status` codes must be 100–599; a status array must not be empty; the class string is lower-case. `duration_ms` takes `lt`, `lte`, `gt` and `gte`. Header names in `headers` must be valid HTTP header names.""")
-
-rep("""| `len` | integer, or an object of `lt`/`lte`/`gt`/`gte`/`equals` | has that length: characters of a string, elements of an array, or keys of an object |
-| `one_of` | array | equals one of the elements |""",
-"""| `len` | non-negative integer, or an object of `lt`/`lte`/`gt`/`gte`/`equals` | has that length: characters of a string, elements of an array, or keys of an object |
-| `one_of` | non-empty array | equals one of the elements |""")
-
-rep("""- An unknown operator, a wrong argument type (for example `{"lt": "5"}`) or an empty operator object is a **lint error**.""",
-"""- An unknown operator, a wrong argument type (for example `{"lt": "5"}`) or an empty operator object is a **lint error**. `absent` only accepts `true`.
-- `regex` patterns are only type-checked by lint until the runner lands (Phase 2); invalid pattern syntax is then reported when the collection is loaded.""")
-
-rep("""- Numbers are written as they were read.""",
-"""- Numbers are written as they were read (`1.10` stays `1.10`, big integers keep every digit). The one exception: exponents are written with a lower-case `e` and an explicit sign (`1E3` becomes `1e+3`).
-- A leading UTF-8 byte order mark is dropped.""")
-
-rep("""- **0.1** (2026-12-02): Initial draft (Phase 0).""",
-"""- **0.1** (2026-12-02): Initial draft (Phase 0).
-- **0.1, Phase 1 amendment** (2026-12-02): Added §13 (lint and diagnostics), the `init` file contents (§1), the stored-tree note and lenient reads (§2.3, §2.4), stricter `x-assert` rules (§3, §3.2), and the number and BOM notes (§11). No file format changed, so the version stays 0.1.""")
-
-s = s.rstrip('\n') + "\n" + open('/dev/stdin').read()
-open(p,'w').write(s)
+- **0.1, Phase 2 amendment** (2026-12-03): Added §14 (running: options, preflight, the run report and JUnit output), the run and network diagnostic codes in §13.2, the auth and form-data decisions (§2.2), and regex validation at load time (§3.2). No stored file format changed, so the version stays 0.1.
 
 ## 13. Lint and diagnostics
 
@@ -706,6 +638,7 @@ Command-line usage errors use the same shape, on stderr in human format, or on s
 | `assert.capture_source_invalid` | error | A capture source is neither a JSONPath nor `header:<Name>` |
 | `assert.comparison_invalid` | error | `duration_ms` or a `len` object isn't a valid comparison object |
 | `assert.schema_lite_invalid` | error | `schema_lite` has a missing or invalid `type`, or `required`/`items` misplaced |
+| `assert.regex_invalid` | error | A `regex` pattern doesn't compile (`regex-lite` syntax) |
 | `volatile.wrong_type` | error | `x-volatile` isn't an array of strings |
 | `jsonpath.missing_root` | error | A JSONPath doesn't start with `$` |
 | `jsonpath.filter_unsupported` | error | A JSONPath uses a filter `[?(...)]` or script `[(...)]` |
@@ -719,10 +652,151 @@ Command-line usage errors use the same shape, on stderr in human format, or on s
 | `config.version_unsupported` | error | `version` is not `MAJOR.MINOR`, or its major version is newer than apiproof's |
 | `env.wrong_type` | error | An environment file field has the wrong type, or a value has no `key` |
 | `env.secret_in_committed_file` | warning | A `"type": "secret"` value has a value in a committed (non-`.secrets.json`) environment file |
+| `env.not_found` | error | `run --env NAME` names an environment with no `environments/NAME.json` |
 | `init.root_not_found` | error | The directory given to `init` doesn't exist |
+| `variable.unresolved` | error | A `{{name}}` resolves nowhere (§8). Before the run: exit 2, nothing sent. During the run (e.g. after a failed capture): that item fails and isn't sent |
+| `run.filter_no_match` | error | A `--folder` or `--item` value matches no folder or item |
+| `run.host_not_allowed` | error | A request's host isn't in `allowed_hosts` or `--allow-host` |
+| `run.confirmation_required` | error | DELETE, PUT or PATCH to a non-local host wasn't confirmed, and there was no `--yes` |
+| `run.body_unsupported` | error | The item's body mode (`formdata`, `file`, `graphql`) can't be sent; the item fails |
+| `run.url_invalid` | error | The resolved URL isn't an absolute `http://` or `https://` URL |
+| `run.header_invalid` | error | A resolved header name or value can't be sent (e.g. it contains a newline) |
+| `check.status` | error | The response status doesn't match `x-assert.status` |
+| `check.header` | error | A `headers` matcher failed, or the header is missing |
+| `check.body` | error | A `body` matcher failed, or its path matched nothing |
+| `check.not_json` | error | The body isn't JSON, so a `body` entry, `schema_lite` or a body capture can't be checked |
+| `check.duration` | error | The response took longer (or shorter) than `duration_ms` allows |
+| `check.schema_lite` | error | The body doesn't have the `schema_lite` shape |
+| `check.capture` | error | A capture source matched nothing, or a JSONPath matched more than one value |
+| `http.connect` | error | The connection failed (refused, DNS lookup, unreachable host) |
+| `http.timeout` | error | No complete response within `--timeout` |
+| `http.tls` | error | The TLS handshake or certificate check failed |
+| `http.other` | error | Any other transport error (invalid response, too many redirects, body read failure) |
 | `cli.unknown_command` | error | Unknown subcommand |
 | `cli.unknown_option` | error | Unknown option for the command |
 | `cli.bad_value` | error | An option's value is missing or invalid |
 | `cli.unexpected_argument` | error | Too many positional arguments |
 
 New codes are added to this table in the same change that introduces them.
+
+## 14. Running
+
+`apiproof run [PATH] [OPTIONS]` sends the collection's requests in document order, checks each response against its `x-assert` (§3), and passes captured values to later requests. `PATH` is a project directory (`.apiproof/`, a directory with `apiproof.json` and `collection.json`, or a project root containing `.apiproof/`); default `.apiproof`. A single collection file isn't enough, because `run` needs `apiproof.json` and the environments.
+
+| Option | Meaning |
+| --- | --- |
+| `--env NAME` | Environment to load: `environments/NAME.json` plus `NAME.secrets.json` if present. Default: `default_env` |
+| `--var NAME=VALUE` | Highest-precedence variable (§8). Repeatable; a later one wins |
+| `--folder NAME` | Run only the requests inside this folder, given as a full path (`Users/Admin`) or a name. Repeatable |
+| `--item NAME` | Run only this request, by full path or name. Repeatable. With several filters, the union runs, in document order |
+| `--bail` | Stop after the first item that fails or has a network error; the rest are `not_run` |
+| `--allow-host HOST` | Allow one more host, with the same matching as `allowed_hosts` (§5). Repeatable |
+| `--yes` | Confirm DELETE, PUT and PATCH to non-local hosts |
+| `--insecure` | Don't verify TLS certificates |
+| `--follow-redirects` | Follow up to 10 redirects. Off by default, so a `302` is checked as a `302` |
+| `--timeout SECS` | Per-request timeout, covering the whole response; default 30 |
+| `--format human\|json` | Output format; default `human` |
+| `--junit FILE` | Also write a JUnit XML report to `FILE` |
+
+### 14.1 Before sending
+
+`run` first lints the whole project (§13). Then, before any request is sent, it reports every one of these problems at once and exits 2:
+
+- lint errors in `apiproof.json`, `collection.json` or any environment file
+- an unknown `--env` (`env.not_found`) or a `--folder`/`--item` that matches nothing (`run.filter_no_match`)
+- a `{{name}}` that isn't defined by `--var`, the environment, its secrets file or the collection, and isn't captured by an earlier selected item (`variable.unresolved`). Postman dynamic variables (`{{$guid}}`) always count as unresolved. The hint names the item that captures the variable when one exists
+- a URL that resolves without captured values but isn't an absolute `http(s)` URL (`run.url_invalid`), or whose host isn't allowed (`run.host_not_allowed`)
+- DELETE, PUT or PATCH to a host other than `localhost`, `127.0.0.1` or `[::1]`, without `--yes`. On a terminal, `run` lists these requests and asks once, `Send them? [y/N]`. With no terminal on stdin (CI, agents), the answer is no and `run.confirmation_required` is reported
+
+In JSON format, these problems are printed as the lint document of §13.1 (`errors`, `warnings`, `diagnostics`).
+
+### 14.2 Each item
+
+For each selected item, in document order:
+
+1. Resolve variables in the URL, enabled headers and the body (§8). An item with an unsupported body mode fails with `run.body_unsupported`. A variable that is still unresolved (for example because the item that captures it failed) fails the item with `variable.unresolved`. In both cases, the request isn't sent.
+2. Check the resolved host against the allowed hosts and the confirmation rule again, for URLs that depended on a capture.
+3. Send the request. A raw body with `options.raw.language` `json` gets `Content-Type: application/json`, and a urlencoded body gets `Content-Type: application/x-www-form-urlencoded`, unless the request sets one. A connection, TLS or timeout problem is a network error (`http.*`).
+4. Check the response (§3): status, headers, body, `duration_ms`, `schema_lite`, in that order, reporting every failure. `duration_ms` covers sending through the last byte of the body.
+5. Run the captures, whether or not the assertions passed (§3.4).
+
+Each item ends as `passed`, `failed` (an assertion or capture failed, or the request wasn't sent), `network_error` or `not_run`. The exit code follows §10: 3 if any item had a network error, else 1 if any failed, else 0.
+
+Every failure is a diagnostic located at the assertion in `collection.json` (`file`, `line`, `column`, `field`, `pointer`), with `expected`, `found` and a `hint`. When an `equals` (or literal) matcher on an object or array fails, the failure also has a `diff`: lines of the canonical JSON, starting with `-` (expected), `+` (actual) or a space.
+
+Every value loaded from the environment's `.secrets.json` file is replaced with `<redacted>` in all output, including the JUnit file, unless `--var` overrode it.
+
+### 14.3 Run report
+
+`--format json` prints one canonical JSON document. Fields with no value are omitted.
+
+```json
+{
+  "collection": "Fixture: basic",
+  "env": "local",
+  "passed": 0,
+  "failed": 1,
+  "network_errors": 0,
+  "not_run": 0,
+  "duration_ms": 4,
+  "exit_code": 1,
+  "items": [
+    {
+      "item_path": "Get missing user",
+      "item_index": [4],
+      "outcome": "failed",
+      "method": "GET",
+      "url": "http://127.0.0.1:8787/users/usr_missing",
+      "status": 404,
+      "duration_ms": 2,
+      "failures": [
+        {
+          "severity": "error",
+          "code": "check.status",
+          "message": "expected status 200, got 404",
+          "file": "tests/fixtures/basic/collection.json",
+          "line": 123,
+          "column": 9,
+          "item_path": "Get missing user",
+          "item_index": [4],
+          "field": "x-assert.status",
+          "pointer": "/item/4/x-assert/status",
+          "expected": "200",
+          "found": "404",
+          "hint": "the response body was: {\"error\":\"not_found\"}",
+          "spec": "SPEC.md#3-x-assert"
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `collection`, `env` | The collection's `info.name` and the environment used |
+| `passed`, `failed`, `network_errors`, `not_run` | Item counts by outcome |
+| `duration_ms`, `exit_code` | Whole run; exit code as in §10 |
+| `warnings` | Lint warnings for the project (never fatal) |
+| `items[].captured` | Names of the variables the item captured (never their values) |
+| `items[].failures[].diff` | Present for `equals` failures on objects and arrays |
+
+The human format prints one line per item (`PASS`, `FAIL`, `ERR` or `SKIP`, method, item path, status, duration), each failure underneath in the §13.1 format, and a summary line:
+
+```
+FAIL  GET     Get missing user  404  2 ms
+      error[check.status]: Get missing user: x-assert.status: expected status 200, got 404
+        --> tests/fixtures/basic/collection.json:123:9
+        expected: 200
+        found: 404
+        hint: the response body was: {"error":"not_found"}
+        spec: SPEC.md#3-x-assert
+
+failed: 0 passed, 1 failed, 0 network errors, 0 not run in 4 ms (env local)
+```
+
+Colour is used only when stdout is a terminal and `NO_COLOR` isn't set.
+
+### 14.4 JUnit
+
+`--junit FILE` writes one `<testsuites>` holding one `<testsuite>` named after the collection, with one `<testcase>` per selected item. `classname` is the item's folder path (the collection name for root items) and `name` is the item's name. A failed item gets one `<failure type="<code>" message="…">` per diagnostic; a network error gets an `<error>`; an item that didn't run gets `<skipped/>`. Times are seconds with three decimals. The file uses `\n` line endings and ends with a newline.

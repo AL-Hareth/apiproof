@@ -1,0 +1,142 @@
+//! Output helpers shared by every command: the `--format` option, usage
+//! errors, and printing diagnostics in the human format (docs/SPEC.md §13.1).
+
+use std::ffi::OsString;
+
+use apiproof_core::Severity;
+use apiproof_core::diagnostic::{Diagnostic, codes, did_you_mean, spec};
+use apiproof_core::json::to_canonical_string;
+use apiproof_core::lint::LintReport;
+use lexopt::prelude::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Format {
+    Human,
+    Json,
+}
+
+/// Exit code 2: config, usage or lint error (docs/SPEC.md §10).
+pub(crate) const EXIT_ERROR: u8 = 2;
+
+pub(crate) fn parse_format(
+    parser: &mut lexopt::Parser,
+    command: &str,
+) -> Result<Format, Diagnostic> {
+    let v = parser.value().map_err(lexopt_error)?;
+    match v.to_string_lossy().as_ref() {
+        "human" => Ok(Format::Human),
+        "json" => Ok(Format::Json),
+        other => Err(Diagnostic::error(
+            codes::CLI_BAD_VALUE,
+            format!("unknown --format {other:?}"),
+        )
+        .expected("human or json")
+        .found_str(other)
+        .hint(format!(
+            "use `{command} --format json` for machine-readable output"
+        ))
+        .spec(spec::LINT)),
+    }
+}
+
+pub(crate) fn unknown_option(arg: &lexopt::Arg, known: &[&str], help: &str) -> Diagnostic {
+    let text = match arg {
+        Short(c) => format!("-{c}"),
+        Long(l) => format!("--{l}"),
+        Value(v) => v.to_string_lossy().into_owned(),
+    };
+    let d = Diagnostic::error(codes::CLI_UNKNOWN_OPTION, format!("unknown option {text}"))
+        .expected(format!("one of: {}", known.join(", ")))
+        .found_str(&text)
+        .spec(spec::LINT);
+    match did_you_mean(&text, known) {
+        Some(s) => d.hint(format!("did you mean {s}?")),
+        None => d.hint(format!("run `{help}` to see the options")),
+    }
+}
+
+pub(crate) fn unexpected_argument(v: &OsString, why: &str) -> Diagnostic {
+    let text = v.to_string_lossy();
+    Diagnostic::error(
+        codes::CLI_UNEXPECTED_ARGUMENT,
+        format!("unexpected argument {text:?}"),
+    )
+    .found_str(&text)
+    .hint(format!("{why}; remove the extra argument"))
+    .spec(spec::LINT)
+}
+
+pub(crate) fn lexopt_error(e: lexopt::Error) -> Diagnostic {
+    Diagnostic::error(codes::CLI_BAD_VALUE, e.to_string())
+        .hint("run `apiproof --help` to see the usage")
+        .spec(spec::LINT)
+}
+
+pub(crate) fn report_usage_error(d: Diagnostic, format: Format) {
+    match format {
+        Format::Json => print!("{}", report_json(&LintReport::new(vec![d]))),
+        Format::Human => eprint!("{}", format_diagnostic(&d)),
+    }
+}
+
+pub(crate) fn report_json(report: &LintReport) -> String {
+    to_canonical_string(&serde_json::to_value(report).expect("report serializes"))
+}
+
+/// One header line, a location line, then expected/found/hint/spec.
+pub(crate) fn format_diagnostic(d: &Diagnostic) -> String {
+    let severity = match d.severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+    };
+    let mut head = format!("{severity}[{}]: ", d.code);
+    if !d.item_path.is_empty() {
+        head.push_str(&d.item_path);
+        head.push_str(": ");
+    }
+    if !d.field.is_empty() {
+        head.push_str(&d.field);
+        head.push_str(": ");
+    }
+    head.push_str(&d.message);
+    let mut out = format!("{head}\n");
+    if !d.file.is_empty() {
+        let pos = match (d.line, d.column) {
+            (Some(l), Some(c)) => format!(":{l}:{c}"),
+            _ => String::new(),
+        };
+        out.push_str(&format!("  --> {}{pos}\n", d.file));
+    }
+    for (label, value) in [
+        ("expected", d.expected.as_deref()),
+        ("found", d.found.as_deref()),
+        ("hint", d.hint.as_deref()),
+        ("spec", d.spec),
+    ] {
+        if let Some(v) = value {
+            out.push_str(&format!("  {label}: {v}\n"));
+        }
+    }
+    out
+}
+
+pub(crate) fn plural(n: usize, word: &str) -> String {
+    if n == 1 {
+        format!("1 {word}")
+    } else {
+        format!("{n} {word}s")
+    }
+}
+
+/// Prints problems that stopped a command, then a summary line ending in
+/// `outcome`, e.g. "nothing was sent".
+pub(crate) fn print_report_errors(report: &LintReport, outcome: &str) {
+    for diagnostic in &report.diagnostics {
+        println!("{}", format_diagnostic(diagnostic));
+    }
+    println!(
+        "failed: {}, {}; {outcome}",
+        plural(report.errors, "error"),
+        plural(report.warnings, "warning")
+    );
+}

@@ -5,6 +5,10 @@
 // would only add noise.
 #![allow(clippy::result_large_err)]
 
+mod human;
+mod output;
+mod run;
+
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -13,8 +17,13 @@ use apiproof_core::diagnostic::{Diagnostic, codes, did_you_mean, spec};
 use apiproof_core::init::InitReport;
 use apiproof_core::json::to_canonical_string;
 use apiproof_core::lint::{LintReport, lint_path};
-use apiproof_core::{Severity, init, lint};
+use apiproof_core::{init, lint};
 use lexopt::prelude::*;
+
+use output::{
+    EXIT_ERROR, Format, format_diagnostic, lexopt_error, parse_format, plural, report_json,
+    report_usage_error, unexpected_argument, unknown_option,
+};
 
 const USAGE: &str = "\
 apiproof - API testing and docs for AI agents
@@ -25,6 +34,7 @@ USAGE:
 COMMANDS:
     init     Create .apiproof/ in a project and add the gitignore entries
     lint     Check a project or collection file for problems
+    run      Send the collection's requests and check the responses
 
 OPTIONS:
     -h, --help       Print this help (or a command's help: apiproof lint --help)
@@ -65,16 +75,7 @@ OPTIONS:
 Existing files are never overwritten. Safe to run again.
 ";
 
-const COMMANDS: &[&str] = &["init", "lint"];
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Format {
-    Human,
-    Json,
-}
-
-/// Exit code 2: config, usage or lint error (docs/SPEC.md §10).
-const EXIT_ERROR: u8 = 2;
+const COMMANDS: &[&str] = &["init", "lint", "run"];
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -111,6 +112,7 @@ fn run(args: Vec<OsString>) -> Result<ExitCode, Diagnostic> {
         Some(Value(cmd)) => match cmd.to_string_lossy().as_ref() {
             "lint" => cmd_lint(parser),
             "init" => cmd_init(parser),
+            "run" => run::cmd_run(parser),
             other => {
                 let d = Diagnostic::error(
                     codes::CLI_UNKNOWN_COMMAND,
@@ -222,113 +224,6 @@ fn cmd_init(mut parser: lexopt::Parser) -> Result<ExitCode, Diagnostic> {
             }
             Ok(ExitCode::from(EXIT_ERROR))
         }
-    }
-}
-
-fn parse_format(parser: &mut lexopt::Parser, command: &str) -> Result<Format, Diagnostic> {
-    let v = parser.value().map_err(lexopt_error)?;
-    match v.to_string_lossy().as_ref() {
-        "human" => Ok(Format::Human),
-        "json" => Ok(Format::Json),
-        other => Err(Diagnostic::error(
-            codes::CLI_BAD_VALUE,
-            format!("unknown --format {other:?}"),
-        )
-        .expected("human or json")
-        .found_str(other)
-        .hint(format!(
-            "use `{command} --format json` for machine-readable output"
-        ))
-        .spec(spec::LINT)),
-    }
-}
-
-fn unknown_option(arg: &lexopt::Arg, known: &[&str], help: &str) -> Diagnostic {
-    let text = match arg {
-        Short(c) => format!("-{c}"),
-        Long(l) => format!("--{l}"),
-        Value(v) => v.to_string_lossy().into_owned(),
-    };
-    let d = Diagnostic::error(codes::CLI_UNKNOWN_OPTION, format!("unknown option {text}"))
-        .expected(format!("one of: {}", known.join(", ")))
-        .found_str(&text)
-        .spec(spec::LINT);
-    match did_you_mean(&text, known) {
-        Some(s) => d.hint(format!("did you mean {s}?")),
-        None => d.hint(format!("run `{help}` to see the options")),
-    }
-}
-
-fn unexpected_argument(v: &OsString, why: &str) -> Diagnostic {
-    let text = v.to_string_lossy();
-    Diagnostic::error(
-        codes::CLI_UNEXPECTED_ARGUMENT,
-        format!("unexpected argument {text:?}"),
-    )
-    .found_str(&text)
-    .hint(format!("{why}; remove the extra argument"))
-    .spec(spec::LINT)
-}
-
-fn lexopt_error(e: lexopt::Error) -> Diagnostic {
-    Diagnostic::error(codes::CLI_BAD_VALUE, e.to_string())
-        .hint("run `apiproof --help` to see the usage")
-        .spec(spec::LINT)
-}
-
-fn report_usage_error(d: Diagnostic, format: Format) {
-    match format {
-        Format::Json => print!("{}", report_json(&LintReport::new(vec![d]))),
-        Format::Human => eprint!("{}", format_diagnostic(&d)),
-    }
-}
-
-fn report_json(report: &LintReport) -> String {
-    to_canonical_string(&serde_json::to_value(report).expect("report serializes"))
-}
-
-/// One header line, a location line, then expected/found/hint/spec.
-fn format_diagnostic(d: &Diagnostic) -> String {
-    let severity = match d.severity {
-        Severity::Error => "error",
-        Severity::Warning => "warning",
-    };
-    let mut head = format!("{severity}[{}]: ", d.code);
-    if !d.item_path.is_empty() {
-        head.push_str(&d.item_path);
-        head.push_str(": ");
-    }
-    if !d.field.is_empty() {
-        head.push_str(&d.field);
-        head.push_str(": ");
-    }
-    head.push_str(&d.message);
-    let mut out = format!("{head}\n");
-    if !d.file.is_empty() {
-        let pos = match (d.line, d.column) {
-            (Some(l), Some(c)) => format!(":{l}:{c}"),
-            _ => String::new(),
-        };
-        out.push_str(&format!("  --> {}{pos}\n", d.file));
-    }
-    for (label, value) in [
-        ("expected", d.expected.as_deref()),
-        ("found", d.found.as_deref()),
-        ("hint", d.hint.as_deref()),
-        ("spec", d.spec),
-    ] {
-        if let Some(v) = value {
-            out.push_str(&format!("  {label}: {v}\n"));
-        }
-    }
-    out
-}
-
-fn plural(n: usize, word: &str) -> String {
-    if n == 1 {
-        format!("1 {word}")
-    } else {
-        format!("{n} {word}s")
     }
 }
 

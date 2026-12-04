@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 /// Pointer (RFC 6901) → 1-based (line, column). Columns count characters.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct PositionIndex {
     map: HashMap<String, (usize, usize)>,
 }

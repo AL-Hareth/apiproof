@@ -1,0 +1,23 @@
+{
+  "info": {
+    "name": "Invalid: bad-regex.json",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Bad regex",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/health"
+      },
+      "x-assert": {
+        "body": {
+          "$.status": {
+            "regex": "^(ok"
+          }
+        }
+      },
+      "response": []
+    }
+  ]
+}

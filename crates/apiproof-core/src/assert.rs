@@ -405,6 +405,8 @@ enum OperatorError {
         expected: &'static str,
         hint: String,
     },
+    /// A `regex` pattern that doesn't compile; holds the compiler's message.
+    InvalidRegex(String),
 }
 
 fn wrong_argument(expected: &'static str, hint: impl Into<String>) -> OperatorError {
@@ -447,6 +449,9 @@ pub fn parse_matcher(value: &Value, loc: &Loc, diags: &mut Vec<Diagnostic>) -> O
             Ok(op) => ops.push(op),
             Err(OperatorError::Unknown) => {
                 diags.push(unknown_operator_error(name, &operator_loc));
+            }
+            Err(OperatorError::InvalidRegex(reason)) => {
+                diags.push(invalid_regex_error(argument, &reason, &operator_loc));
             }
             Err(OperatorError::WrongArgument { expected, hint }) => {
                 diags.push(
@@ -530,7 +535,10 @@ fn parse_type_operator(argument: &Value) -> Result<Op, OperatorError> {
 
 fn parse_regex(argument: &Value) -> Result<Op, OperatorError> {
     match argument {
-        Value::String(pattern) => Ok(Op::Regex(pattern.clone())),
+        Value::String(pattern) => match regex_lite::Regex::new(pattern) {
+            Ok(_) => Ok(Op::Regex(pattern.clone())),
+            Err(error) => Err(OperatorError::InvalidRegex(error.to_string())),
+        },
         _ => Err(wrong_argument(
             "a string pattern",
             r#"for example {"regex": "^[0-9a-f-]+$"}"#,
@@ -567,6 +575,22 @@ fn parse_one_of(argument: &Value) -> Result<Op, OperatorError> {
             format!("wrap the values in an array, e.g. {{\"one_of\": [{argument}]}}"),
         )),
     }
+}
+
+fn invalid_regex_error(pattern: &Value, reason: &str, loc: &Loc) -> Diagnostic {
+    let first_line = reason.lines().find(|line| !line.trim().is_empty());
+    Diagnostic::error(
+        codes::ASSERT_REGEX_INVALID,
+        "the `regex` pattern doesn't compile",
+    )
+    .at(loc)
+    .expected("a valid regex-lite pattern")
+    .found(pattern)
+    .hint(format!(
+        "{}; in JSON, a literal backslash is written `\\\\` (e.g. \"\\\\d+\")",
+        first_line.unwrap_or(reason).trim()
+    ))
+    .spec(spec::MATCHERS)
 }
 
 fn unknown_operator_error(name: &str, loc: &Loc) -> Diagnostic {

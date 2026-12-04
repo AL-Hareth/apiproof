@@ -8,5 +8,6 @@ Malformed collections for `apiproof lint` (Phase 1). Each file should produce at
 | `unknown-operator.json` | `Unknown operator`: unknown matcher operator `between` at `x-assert.body["$.status"]` | `assert.unknown_operator` |
 | `wrong-argument-type.json` | `Wrong argument`: `lt` needs a number at `x-assert.body["$.status"]`; empty operator object at `x-assert.body["$.code"]` | `assert.wrong_argument`, `assert.empty_matcher` |
 | `unsupported-jsonpath.json` | `Filter path`: JSONPath filters aren't supported (`$.items[?(@.id)]`); `status` doesn't start with `$` | `jsonpath.filter_unsupported`, `jsonpath.missing_root` |
+| `bad-regex.json` | `Bad regex`: the `regex` pattern `^(ok` doesn't compile at `x-assert.body["$.status"].regex` | `assert.regex_invalid` |
 | `missing-url.json` | `Users/No URL`: `request.url` is required | `request.url_missing` |
 | `not-json.json` | Not valid JSON (exit code 2) | `json.syntax` |
