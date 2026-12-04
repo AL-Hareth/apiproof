@@ -9,7 +9,6 @@
 
 pub mod curl;
 pub mod describe;
-pub mod inventory;
 pub mod markdown;
 
 use std::collections::BTreeMap;
@@ -21,8 +20,10 @@ use serde_json::Value;
 
 use crate::config::Environment;
 use crate::diagnostic::{Diagnostic, codes, spec};
+use crate::inventory::{Endpoint, Source, match_endpoint};
 use crate::lint::{
-    LoadedCollection, display_path, load_project_without_secrets, resolve_project_dir,
+    LoadedCollection, display_path, load_inventory, load_project_without_secrets,
+    resolve_project_dir,
 };
 use crate::model::{Body, Node, RequestItem, SavedResponse};
 use crate::runlog::{LoggedDurations, newest_durations, newest_log};
@@ -30,7 +31,6 @@ use crate::runner::{environment_names, parse_env_file, read_config};
 use crate::vars::Scope;
 
 use describe::{Sentence, describe_captures, describe_checks};
-use inventory::{Endpoint, Source, match_endpoint, read_inventory};
 
 /// A built site: the data to render, plus warnings for the CLI to print.
 #[derive(Debug, Clone)]
@@ -186,7 +186,7 @@ pub fn build_site(path: &Path) -> Result<Site, Vec<Diagnostic>> {
     };
     let config = read_config(&project_dir.join("apiproof.json"))?;
     let environments = read_environments(&project_dir)?;
-    let (endpoints, inventory_warnings) = read_inventory(&project_dir);
+    let endpoints = read_endpoints(&project_dir)?;
     let context = Context {
         scopes: scopes(&collection, &environments),
         endpoints,
@@ -199,13 +199,21 @@ pub fn build_site(path: &Path) -> Result<Site, Vec<Diagnostic>> {
         &environments,
         &context,
     );
-    let mut warnings = collection.warnings;
-    warnings.extend(inventory_warnings);
     Ok(Site {
         data,
-        warnings,
+        warnings: collection.warnings,
         project_dir,
     })
+}
+
+/// The endpoints in `inventory.json`, or none without one. The project has
+/// already linted clean, so its warnings were reported with the lint.
+fn read_endpoints(project_dir: &Path) -> Result<Vec<Endpoint>, Vec<Diagnostic>> {
+    match load_inventory(project_dir) {
+        Ok(Some(loaded)) => Ok(loaded.inventory.endpoints),
+        Ok(None) => Ok(Vec::new()),
+        Err(report) => Err(report.diagnostics),
+    }
 }
 
 /// Puts the parts together.

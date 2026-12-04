@@ -696,7 +696,7 @@ fn parse_method(value: Option<&Value>, loc: &Loc, diags: &mut Vec<Diagnostic>) -
 
 /// An HTTP method token: an upper-case letter, then upper-case letters,
 /// digits, `_` or `-`.
-fn is_method(text: &str) -> bool {
+pub(crate) fn is_method(text: &str) -> bool {
     let mut chars = text.chars();
     let starts_with_upper = match chars.next() {
         Some(first) => first.is_ascii_uppercase(),

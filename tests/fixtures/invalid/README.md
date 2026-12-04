@@ -1,6 +1,6 @@
 # Invalid fixtures
 
-Malformed collections for `apiproof lint` (Phase 1). Each file should produce at least the errors listed; `crates/apiproof-core/tests/lint.rs` checks the exact codes, fields and positions.
+Malformed collections for `apiproof lint` (Phase 1), plus `bad-inventory/`, a project whose `inventory.json` is malformed (Phase 5). Each file should produce at least the errors listed; `crates/apiproof-core/tests/lint.rs` checks the exact codes, fields and positions.
 
 | File | Expected lint errors | Codes |
 | --- | --- | --- |
@@ -11,3 +11,4 @@ Malformed collections for `apiproof lint` (Phase 1). Each file should produce at
 | `bad-regex.json` | `Bad regex`: the `regex` pattern `^(ok` doesn't compile at `x-assert.body["$.status"].regex` | `assert.regex_invalid` |
 | `missing-url.json` | `Users/No URL`: `request.url` is required | `request.url_missing` |
 | `not-json.json` | Not valid JSON (exit code 2) | `json.syntax` |
+| `bad-inventory/inventory.json` | Lower-case method, a `:id` path, a Windows path and line 0 in `source`; an endpoint without `source`; a misspelled `framework`; `GET /health` twice | `inventory.method_invalid`, `inventory.path_invalid`, `inventory.source_invalid`, `inventory.field_missing`, `inventory.unknown_field` (warning), `inventory.duplicate` |

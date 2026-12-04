@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::config::{parse_config, parse_environment};
 use crate::diagnostic::{Diagnostic, codes, spec};
+use crate::inventory::{Endpoint, Inventory, parse_endpoint_batch, parse_inventory};
 use crate::json::{self, JsonError};
 use crate::model::{Collection, parse_collection};
 use crate::positions::PositionIndex;
@@ -40,6 +41,7 @@ impl LintReport {
 enum Kind {
     Collection,
     Config,
+    Inventory,
     Environment { secrets: bool },
 }
 
@@ -70,8 +72,8 @@ struct DirLint {
     collection: Option<Value>,
 }
 
-/// Lints `apiproof.json`, `collection.json` and the environment files in
-/// a project directory.
+/// Lints `apiproof.json`, `collection.json`, `inventory.json` (when there
+/// is one) and the environment files in a project directory.
 fn lint_dir(dir: &Path, secrets_files: SecretsFiles) -> DirLint {
     let mut diags = Vec::new();
     let mut collection = None;
@@ -89,6 +91,10 @@ fn lint_dir(dir: &Path, secrets_files: SecretsFiles) -> DirLint {
         if name == "collection.json" {
             collection = value;
         }
+    }
+    let inventory = dir.join("inventory.json");
+    if inventory.is_file() {
+        diags.extend(lint_file(&inventory, Kind::Inventory).0);
     }
     for file in environment_files(&dir.join("environments")) {
         let secrets = is_secrets_file(&file);
@@ -210,6 +216,50 @@ pub fn load_collection(path: &Path) -> Result<LoadedCollection, LintReport> {
     })
 }
 
+/// A valid `inventory.json`.
+#[derive(Debug, Clone)]
+pub struct LoadedInventory {
+    /// The stored form; write this back to save.
+    pub value: Value,
+    pub inventory: Inventory,
+    pub warnings: Vec<Diagnostic>,
+}
+
+/// Loads `<project_dir>/inventory.json`; `Ok(None)` when there is none.
+/// Errors come back as a report.
+pub fn load_inventory(project_dir: &Path) -> Result<Option<LoadedInventory>, LintReport> {
+    let path = project_dir.join("inventory.json");
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let (diags, value) = lint_file(&path, Kind::Inventory);
+    let report = LintReport::new(diags);
+    if report.has_errors() {
+        return Err(report);
+    }
+    let value = value.expect("no errors means the file parsed");
+    let inventory = parse_inventory(&value)
+        .0
+        .expect("no errors means the inventory parsed");
+    Ok(Some(LoadedInventory {
+        value,
+        inventory,
+        warnings: report.diagnostics,
+    }))
+}
+
+/// Reads the endpoints given to `inventory add --json` from JSON text.
+/// `file` names where the text came from (`-` for stdin). Returns the
+/// valid endpoints and every diagnostic, with positions.
+pub fn read_endpoint_batch(text: &str, file: &str) -> (Vec<Endpoint>, Vec<Diagnostic>) {
+    let value = match json::parse(text) {
+        Ok(value) => value,
+        Err(error) => return (Vec::new(), vec![syntax_diagnostic(&error, file)]),
+    };
+    let (endpoints, diags) = parse_endpoint_batch(&value);
+    (endpoints, with_positions(diags, text, file))
+}
+
 /// Path with `/` separators, for diagnostics.
 pub fn display_path(path: &Path) -> String {
     let s = path.to_string_lossy().replace('\\', "/");
@@ -238,20 +288,26 @@ fn lint_file(path: &Path, kind: Kind) -> (Vec<Diagnostic>, Option<Value>) {
     let diags = match kind {
         Kind::Collection => parse_collection(&value).1,
         Kind::Config => parse_config(&value).1,
+        Kind::Inventory => parse_inventory(&value).1,
         Kind::Environment { secrets } => parse_environment(&value, secrets).1,
     };
-    let positions = PositionIndex::build(&text);
-    let diags = diags
+    (with_positions(diags, &text, &file), Some(value))
+}
+
+/// Sets each diagnostic's `file`, and its line and column from its pointer
+/// into `text`.
+fn with_positions(diags: Vec<Diagnostic>, text: &str, file: &str) -> Vec<Diagnostic> {
+    let positions = PositionIndex::build(text);
+    diags
         .into_iter()
         .map(|mut d| {
-            d.file = file.clone();
+            d.file = file.to_string();
             if let Some((line, col)) = positions.lookup(&d.pointer) {
                 d = d.position(line, col);
             }
             d
         })
-        .collect();
-    (diags, Some(value))
+        .collect()
 }
 
 fn syntax_diagnostic(e: &JsonError, file: &str) -> Diagnostic {

@@ -1,0 +1,13 @@
+{
+  "name": "apiproof-example-express",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A small notes API for apiproof's skill evals",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

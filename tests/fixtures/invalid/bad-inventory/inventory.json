@@ -1,0 +1,34 @@
+{
+  "version": "0.1",
+  "endpoints": [
+    {
+      "method": "get",
+      "path": "/users/:id",
+      "source": {
+        "file": "C:\\src\\users.ts",
+        "line": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/users"
+    },
+    {
+      "method": "GET",
+      "path": "/health",
+      "source": {
+        "file": "src/health.ts",
+        "line": 3
+      },
+      "frameworks": "express"
+    },
+    {
+      "method": "GET",
+      "path": "/health",
+      "source": {
+        "file": "src/health.ts",
+        "line": 9
+      }
+    }
+  ]
+}

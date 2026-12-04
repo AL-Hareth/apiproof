@@ -1,8 +1,9 @@
 //! Core library for apiproof.
 //!
-//! Holds the collection model, lint, JSONPath, templating, assertions and the
-//! runner. This crate never prints and has no CLI code, so other front ends
-//! (the CLI today, an MCP server later) can reuse it. See `docs/SPEC.md` for
+//! Holds the collection model, lint, JSONPath, templating, assertions, the
+//! runner, the inventory and coverage, and the viewer's data. This crate
+//! never prints and has no CLI code, so other front ends (the CLI today, an
+//! MCP server later) can reuse it. See `docs/SPEC.md` for
 //! the file formats it reads and writes.
 //!
 //! Collections are stored as the loaded `serde_json::Value` tree, which is
@@ -12,11 +13,14 @@ pub mod assert;
 pub mod check;
 pub mod clock;
 pub mod config;
+pub mod coverage;
 pub mod diagnostic;
 pub mod diff;
+pub mod endpoints;
 pub mod execute;
 pub mod http;
 pub mod init;
+pub mod inventory;
 pub mod json;
 pub mod jsonpath;
 pub mod lint;
@@ -30,6 +34,7 @@ pub mod runlog;
 pub mod runner;
 pub mod safety;
 pub mod save;
+pub mod scaffold;
 pub mod site;
 pub mod vars;
 

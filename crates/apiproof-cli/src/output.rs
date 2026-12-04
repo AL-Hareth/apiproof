@@ -2,6 +2,7 @@
 //! errors, and printing diagnostics in the human format (docs/SPEC.md §13.1).
 
 use std::ffi::OsString;
+use std::process::ExitCode;
 
 use apiproof_core::Severity;
 use apiproof_core::diagnostic::{Diagnostic, codes, did_you_mean, spec};
@@ -139,4 +140,66 @@ pub(crate) fn print_report_errors(report: &LintReport, outcome: &str) {
         plural(report.errors, "error"),
         plural(report.warnings, "warning")
     );
+}
+
+/// Prints warnings in the human format, one block each.
+pub(crate) fn print_warnings(warnings: &[Diagnostic]) {
+    for warning in warnings {
+        println!("{}", format_diagnostic(warning));
+    }
+}
+
+/// Problems that stopped a command: printed like lint output, exit 2.
+/// `outcome` ends the human summary line, e.g. "nothing was written".
+pub(crate) fn print_errors(problems: Vec<Diagnostic>, format: Format, outcome: &str) -> ExitCode {
+    let report = LintReport::new(problems);
+    match format {
+        Format::Json => print!("{}", report_json(&report)),
+        Format::Human => print_report_errors(&report, outcome),
+    }
+    ExitCode::from(EXIT_ERROR)
+}
+
+/// Prints a report as one canonical JSON document. Pass
+/// `serde_json::to_value(&report)`.
+pub(crate) fn print_json(report: Result<serde_json::Value, serde_json::Error>) {
+    let value = report.expect("reports serialize");
+    print!("{}", to_canonical_string(&value));
+}
+
+/// The value of an option that must not be empty, e.g. `--name`.
+pub(crate) fn non_empty_value(
+    parser: &mut lexopt::Parser,
+    option: &str,
+    example: &str,
+    anchor: &'static str,
+) -> Result<String, Diagnostic> {
+    let value = parser.value().map_err(lexopt_error)?;
+    let text = value.to_string_lossy().trim().to_string();
+    if text.is_empty() {
+        return Err(empty_value_error(option, example, anchor));
+    }
+    Ok(text)
+}
+
+fn empty_value_error(option: &str, example: &str, anchor: &'static str) -> Diagnostic {
+    Diagnostic::error(codes::CLI_BAD_VALUE, format!("{option} can't be empty"))
+        .expected(format!("a value for {option}"))
+        .hint(format!("for example {option} {example}"))
+        .spec(anchor)
+}
+
+/// Required options that weren't given: one diagnostic naming them all.
+pub(crate) fn missing_options_error(
+    missing: &[&str],
+    example: &str,
+    anchor: &'static str,
+) -> Diagnostic {
+    Diagnostic::error(
+        codes::CLI_BAD_VALUE,
+        format!("missing {}", missing.join(", ")),
+    )
+    .expected(format!("all of: {}", missing.join(", ")))
+    .hint(format!("for example `{example}`"))
+    .spec(anchor)
 }

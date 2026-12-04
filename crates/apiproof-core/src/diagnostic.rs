@@ -284,8 +284,22 @@ pub mod codes {
     // init
     pub const INIT_ROOT_NOT_FOUND: &str = "init.root_not_found";
 
+    // inventory.json
+    pub const INVENTORY_WRONG_TYPE: &str = "inventory.wrong_type";
+    pub const INVENTORY_FIELD_MISSING: &str = "inventory.field_missing";
+    pub const INVENTORY_UNKNOWN_FIELD: &str = "inventory.unknown_field";
+    pub const INVENTORY_VERSION_UNSUPPORTED: &str = "inventory.version_unsupported";
+    pub const INVENTORY_METHOD_INVALID: &str = "inventory.method_invalid";
+    pub const INVENTORY_PATH_INVALID: &str = "inventory.path_invalid";
+    pub const INVENTORY_SOURCE_INVALID: &str = "inventory.source_invalid";
+    pub const INVENTORY_DUPLICATE: &str = "inventory.duplicate";
+    pub const INVENTORY_SOURCE_NOT_FOUND: &str = "inventory.source_not_found";
+
+    // add
+    pub const ADD_ITEM_EXISTS: &str = "add.item_exists";
+    pub const ADD_FOLDER_IS_REQUEST: &str = "add.folder_is_request";
+
     // viewer
-    pub const INVENTORY_INVALID: &str = "inventory.invalid";
     pub const SERVE_BIND_FAILED: &str = "serve.bind_failed";
     pub const BUILD_WOULD_OVERWRITE: &str = "build.would_overwrite";
 
@@ -370,7 +384,17 @@ pub mod codes {
         ENV_SECRET_IN_COMMITTED_FILE,
         ENV_NOT_FOUND,
         INIT_ROOT_NOT_FOUND,
-        INVENTORY_INVALID,
+        INVENTORY_WRONG_TYPE,
+        INVENTORY_FIELD_MISSING,
+        INVENTORY_UNKNOWN_FIELD,
+        INVENTORY_VERSION_UNSUPPORTED,
+        INVENTORY_METHOD_INVALID,
+        INVENTORY_PATH_INVALID,
+        INVENTORY_SOURCE_INVALID,
+        INVENTORY_DUPLICATE,
+        INVENTORY_SOURCE_NOT_FOUND,
+        ADD_ITEM_EXISTS,
+        ADD_FOLDER_IS_REQUEST,
         SERVE_BIND_FAILED,
         BUILD_WOULD_OVERWRITE,
         VARIABLE_UNRESOLVED,
@@ -420,6 +444,9 @@ pub mod spec {
     pub const RUN_LOG: &str = "SPEC.md#146-run-log";
     pub const EXIT_CODES: &str = "SPEC.md#10-exit-codes";
     pub const VIEWER: &str = "SPEC.md#15-viewer";
+    pub const INVENTORY_COMMAND: &str = "SPEC.md#161-inventory";
+    pub const COVERAGE: &str = "SPEC.md#162-coverage";
+    pub const ADD: &str = "SPEC.md#163-add";
 }
 
 #[cfg(test)]

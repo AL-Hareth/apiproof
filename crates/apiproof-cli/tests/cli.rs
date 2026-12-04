@@ -147,6 +147,9 @@ fn help_and_version() {
     assert!(stdout(&apiproof(&["lint", "--help"], None)).contains("--format"));
     assert!(stdout(&apiproof(&["init", "-h"], None)).contains("--name"));
     assert!(stdout(&apiproof(&["-V"], None)).starts_with("apiproof "));
+    assert!(stdout(&apiproof(&["inventory", "--help"], None)).contains("--json"));
+    assert!(stdout(&apiproof(&["add", "--help"], None)).contains("--folder"));
+    assert!(stdout(&apiproof(&["coverage", "-h"], None)).contains("apiproof add"));
 }
 
 #[test]
@@ -548,4 +551,311 @@ fn serve_prints_its_url_and_answers() {
     assert!(reply.starts_with("HTTP/1.1 200 OK\r\n"), "{reply}");
     assert!(reply.contains("\"project\": \"Fixture: basic\""), "{reply}");
     assert_eq!(started["warnings"], serde_json::json!([]));
+}
+
+// ---------------------------------------------------------------------------
+// Phase 5: inventory, coverage, add, and the skill
+// ---------------------------------------------------------------------------
+
+/// Runs apiproof with `input` on stdin.
+fn apiproof_with_stdin(args: &[&str], cwd: &Path, input: &str) -> Output {
+    use std::io::Write;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_apiproof"))
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start apiproof");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    child.wait_with_output().expect("run apiproof")
+}
+
+/// A fresh `apiproof init` project with a three-line `src/users.js`.
+fn agent_project(name: &str) -> PathBuf {
+    let root = temp_dir(name);
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/users.js"), "a\nb\nc\n").unwrap();
+    let out = apiproof(&["init", "--name", "Agent API"], Some(&root));
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    root
+}
+
+fn codes_in(document: &Value) -> Vec<String> {
+    document["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["code"].as_str().unwrap().to_string())
+        .collect()
+}
+
+const BATCH: &str = r#"[
+  { "method": "POST", "path": "/users", "source": { "file": "src/users.js", "line": 9 } },
+  { "method": "GET", "path": "/users/:id", "source": { "file": "src/users.js", "line": 2 } }
+]"#;
+
+#[test]
+fn inventory_add_with_flags_then_a_batch() {
+    let root = agent_project("inventory-add");
+    let out = apiproof(
+        &[
+            "inventory",
+            "add",
+            "--method",
+            "get",
+            "--path",
+            "/users/:id",
+            "--source",
+            "src/users.js:2",
+            "--framework",
+            "express",
+            "--format",
+            "json",
+        ],
+        Some(&root),
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    let report = json(&out);
+    assert_eq!(report["added"], serde_json::json!(["GET /users/{id}"]));
+    assert_eq!(
+        report["normalized"],
+        serde_json::json!([{ "from": "/users/:id", "to": "/users/{id}" }])
+    );
+    assert_eq!(report["warnings"], serde_json::json!([]));
+
+    let out = apiproof_with_stdin(
+        &["inventory", "add", "--json", "-", "--format", "json"],
+        &root,
+        BATCH,
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    let report = json(&out);
+    assert_eq!(report["added"], serde_json::json!(["POST /users"]));
+    // Same source as before; the framework from the flags is kept.
+    assert_eq!(report["unchanged"], serde_json::json!(["GET /users/{id}"]));
+    assert_eq!(
+        codes_in(&serde_json::json!({ "diagnostics": report["warnings"] })),
+        ["inventory.source_not_found"]
+    );
+
+    let text = std::fs::read_to_string(root.join(".apiproof/inventory.json")).unwrap();
+    let stored: Value = serde_json::from_str(&text).unwrap();
+    let mut canonical = serde_json::to_string_pretty(&stored).unwrap();
+    canonical.push('\n');
+    assert_eq!(text, canonical);
+    let paths: Vec<&str> = stored["endpoints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|endpoint| endpoint["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["/users", "/users/{id}"]);
+    assert_eq!(stored["endpoints"][1]["framework"], "express");
+
+    let list = apiproof(&["inventory", "list"], Some(&root));
+    assert_eq!(list.status.code(), Some(0));
+    assert!(
+        stdout(&list).contains("GET     /users/{id}  src/users.js:2 (express)"),
+        "{}",
+        stdout(&list)
+    );
+    let list = json(&apiproof(
+        &["inventory", "list", "--format", "json"],
+        Some(&root),
+    ));
+    assert_eq!(list["endpoints"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn inventory_add_writes_nothing_when_anything_is_wrong() {
+    let root = agent_project("inventory-bad");
+    let before = std::fs::read_to_string(root.join(".apiproof/inventory.json")).unwrap();
+    let batch = r#"[
+  { "method": "GET", "path": "/ok", "source": { "file": "src/users.js", "line": 1 } },
+  { "method": "get it", "path": "/bad", "source": { "file": "/abs/users.js", "line": 1 } }
+]"#;
+    let out = apiproof_with_stdin(
+        &["inventory", "add", "--json", "-", "--format", "json"],
+        &root,
+        batch,
+    );
+    assert_eq!(out.status.code(), Some(2), "{}", stdout(&out));
+    let report = json(&out);
+    assert_eq!(
+        codes_in(&report),
+        ["inventory.method_invalid", "inventory.source_invalid"]
+    );
+    assert_eq!(report["diagnostics"][0]["file"], "-");
+    assert_eq!(report["diagnostics"][0]["pointer"], "/1/method");
+    assert_eq!(report["diagnostics"][0]["line"], 3);
+    assert_eq!(
+        std::fs::read_to_string(root.join(".apiproof/inventory.json")).unwrap(),
+        before
+    );
+
+    let mixed = apiproof(
+        &[
+            "inventory",
+            "add",
+            "--json",
+            "x.json",
+            "--method",
+            "GET",
+            "--format",
+            "json",
+        ],
+        Some(&root),
+    );
+    assert_eq!(mixed.status.code(), Some(2));
+    assert!(
+        stdout(&mixed).contains("can't be combined"),
+        "{}",
+        stdout(&mixed)
+    );
+    let missing = apiproof(
+        &["inventory", "add", "--method", "GET", "--format", "json"],
+        Some(&root),
+    );
+    assert_eq!(
+        json(&missing)["diagnostics"][0]["message"],
+        "missing --path, --source"
+    );
+    let typo = apiproof(&["inventory", "ad"], Some(&root));
+    assert!(
+        String::from_utf8_lossy(&typo.stderr).contains("did you mean `apiproof inventory add`?")
+    );
+}
+
+#[test]
+fn coverage_reports_human_and_json() {
+    let out = apiproof(&["coverage", &fixture("basic")], None);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    let text = stdout(&out);
+    assert!(
+        text.contains("coverage: 4 of 4 endpoints tested (100%)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("    Get missing user (expects 404)"),
+        "{text}"
+    );
+
+    let report = json(&apiproof(
+        &["coverage", &fixture("basic"), "--format", "json"],
+        None,
+    ));
+    assert_eq!(
+        (report["covered"].clone(), report["percent"].clone()),
+        (4.into(), 100.into())
+    );
+    assert_eq!(report["warnings"], serde_json::json!([]));
+
+    let missing = apiproof(
+        &["coverage", &fixture("folders-vars"), "--format", "json"],
+        None,
+    );
+    assert_eq!(missing.status.code(), Some(2));
+    assert_eq!(codes_in(&json(&missing)), ["file.missing"]);
+}
+
+#[test]
+fn add_scaffolds_an_item_that_lints_and_needs_its_variables() {
+    let root = agent_project("add");
+    let out = apiproof(
+        &[
+            "add",
+            "--method",
+            "get",
+            "--path",
+            "/users/:id",
+            "--folder",
+            "Users",
+            "--format",
+            "json",
+        ],
+        Some(&root),
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    let report = json(&out);
+    assert_eq!(report["item_path"], "Users/GET /users/{id}");
+    assert_eq!(report["item_index"], serde_json::json!([0, 0]));
+    assert_eq!(report["url"], "{{base_url}}/users/{{id}}");
+
+    let lint = apiproof(&["lint"], Some(&root));
+    assert_eq!(lint.status.code(), Some(0), "{}", stdout(&lint));
+
+    let run = apiproof(&["run", "--format", "json"], Some(&root));
+    assert_eq!(run.status.code(), Some(2), "{}", stdout(&run));
+    let run = json(&run);
+    assert_eq!(codes_in(&run), ["variable.unresolved"]);
+    assert!(
+        run["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("{{id}}")
+    );
+
+    let again = apiproof(
+        &[
+            "add",
+            "--method",
+            "GET",
+            "--path",
+            "/users/{id}",
+            "--folder",
+            "Users",
+            "--format",
+            "json",
+        ],
+        Some(&root),
+    );
+    assert_eq!(again.status.code(), Some(2));
+    assert_eq!(codes_in(&json(&again)), ["add.item_exists"]);
+    let bad = apiproof(
+        &["add", "--path", "/x", "--status", "99", "--format", "json"],
+        Some(&root),
+    );
+    assert_eq!(json(&bad)["diagnostics"][0]["code"], "cli.bad_value");
+}
+
+#[test]
+fn every_command_in_the_skill_exists() {
+    let skill_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skill/apiproof");
+    let mut commands = Vec::new();
+    for file in [
+        "SKILL.md",
+        "references/x-assert.md",
+        "references/discovery.md",
+    ] {
+        let text = std::fs::read_to_string(skill_dir.join(file)).unwrap();
+        for mention in text.split("`apiproof ").skip(1) {
+            let words: Vec<&str> = mention.split([' ', '`']).take(2).collect();
+            let mut command = vec![words[0].to_string()];
+            if words[0] == "inventory" {
+                command.push(words[1].to_string());
+            }
+            if !commands.contains(&command) {
+                commands.push(command);
+            }
+        }
+    }
+    assert!(commands.len() >= 8, "{commands:?}");
+    for command in commands {
+        let mut args: Vec<&str> = command.iter().map(String::as_str).collect();
+        args.push("--help");
+        let out = apiproof(&args, None);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "`apiproof {}` isn't a command",
+            command.join(" ")
+        );
+    }
 }

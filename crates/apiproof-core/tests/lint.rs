@@ -192,6 +192,63 @@ fn not_json() {
 }
 
 #[test]
+fn bad_inventory() {
+    let r = lint("invalid/bad-inventory");
+    assert_eq!(
+        summary(&r),
+        [
+            (
+                codes::INVENTORY_METHOD_INVALID,
+                "",
+                "endpoints[0].method",
+                5,
+                7
+            ),
+            (codes::INVENTORY_PATH_INVALID, "", "endpoints[0].path", 6, 7),
+            (
+                codes::INVENTORY_SOURCE_INVALID,
+                "",
+                "endpoints[0].source.file",
+                8,
+                9
+            ),
+            (
+                codes::INVENTORY_SOURCE_INVALID,
+                "",
+                "endpoints[0].source.line",
+                9,
+                9
+            ),
+            (
+                codes::INVENTORY_FIELD_MISSING,
+                "",
+                "endpoints[1].source",
+                12,
+                5
+            ),
+            (
+                codes::INVENTORY_UNKNOWN_FIELD,
+                "",
+                "endpoints[2].frameworks",
+                23,
+                7
+            ),
+            (codes::INVENTORY_DUPLICATE, "", "endpoints[3]", 25, 5),
+        ]
+    );
+    assert_eq!((r.errors, r.warnings), (6, 1));
+    let path_hint = r.diagnostics[1].hint.as_deref().unwrap();
+    assert!(
+        path_hint.contains(r#""path": "/users/{id}""#),
+        "{path_hint}"
+    );
+    assert_eq!(
+        r.diagnostics[5].hint.as_deref(),
+        Some("did you mean `framework`?")
+    );
+}
+
+#[test]
 fn every_invalid_fixture_fails() {
     let mut names: Vec<String> = std::fs::read_dir(fixture("invalid"))
         .unwrap()

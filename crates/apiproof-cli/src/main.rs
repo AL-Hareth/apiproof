@@ -5,7 +5,10 @@
 // would only add noise.
 #![allow(clippy::result_large_err)]
 
+mod add;
+mod coverage;
 mod human;
+mod inventory;
 mod output;
 mod run;
 mod viewer;
@@ -33,11 +36,14 @@ USAGE:
     apiproof <COMMAND> [OPTIONS]
 
 COMMANDS:
-    init     Create .apiproof/ in a project and add the gitignore entries
-    lint     Check a project or collection file for problems
-    run      Send the collection's requests and check the responses
-    serve    Browse the docs in a local web viewer
-    build    Export the docs as a static site
+    init         Create .apiproof/ in a project and add the gitignore entries
+    lint         Check a project or collection file for problems
+    inventory    Record (add) and list the endpoints in your code
+    add          Add a request item for one endpoint to the collection
+    coverage     Show which inventory endpoints have no test
+    run          Send the collection's requests and check the responses
+    serve        Browse the docs in a local web viewer
+    build        Export the docs as a static site
 
 OPTIONS:
     -h, --help       Print this help (or a command's help: apiproof lint --help)
@@ -78,7 +84,16 @@ OPTIONS:
 Existing files are never overwritten. Safe to run again.
 ";
 
-const COMMANDS: &[&str] = &["init", "lint", "run", "serve", "build"];
+const COMMANDS: &[&str] = &[
+    "init",
+    "lint",
+    "inventory",
+    "add",
+    "coverage",
+    "run",
+    "serve",
+    "build",
+];
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -115,6 +130,9 @@ fn run(args: Vec<OsString>) -> Result<ExitCode, Diagnostic> {
         Some(Value(cmd)) => match cmd.to_string_lossy().as_ref() {
             "lint" => cmd_lint(parser),
             "init" => cmd_init(parser),
+            "inventory" => inventory::cmd_inventory(parser),
+            "add" => add::cmd_add(parser),
+            "coverage" => coverage::cmd_coverage(parser),
             "run" => run::cmd_run(parser),
             "serve" => viewer::cmd_serve(parser),
             "build" => viewer::cmd_build(parser),

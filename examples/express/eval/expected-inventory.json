@@ -1,0 +1,77 @@
+{
+  "version": "0.1",
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/api/auth/login",
+      "source": {
+        "file": "src/routes/auth.js",
+        "line": 12
+      },
+      "framework": "express"
+    },
+    {
+      "method": "GET",
+      "path": "/api/health",
+      "source": {
+        "file": "src/app.js",
+        "line": 11
+      },
+      "framework": "express"
+    },
+    {
+      "method": "GET",
+      "path": "/api/me",
+      "source": {
+        "file": "src/routes/auth.js",
+        "line": 22
+      },
+      "framework": "express"
+    },
+    {
+      "method": "GET",
+      "path": "/api/notes",
+      "source": {
+        "file": "src/routes/notes.js",
+        "line": 13
+      },
+      "framework": "express"
+    },
+    {
+      "method": "POST",
+      "path": "/api/notes",
+      "source": {
+        "file": "src/routes/notes.js",
+        "line": 18
+      },
+      "framework": "express"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/notes/{id}",
+      "source": {
+        "file": "src/routes/notes.js",
+        "line": 65
+      },
+      "framework": "express"
+    },
+    {
+      "method": "GET",
+      "path": "/api/notes/{id}",
+      "source": {
+        "file": "src/routes/notes.js",
+        "line": 36
+      },
+      "framework": "express"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/notes/{id}",
+      "source": {
+        "file": "src/routes/notes.js",
+        "line": 44
+      },
+      "framework": "express"
+    }
+  ]
+}

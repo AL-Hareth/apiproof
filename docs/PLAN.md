@@ -152,13 +152,14 @@ Done when: a fixture collection renders as a site you'd be happy to share, and t
 
 Goal: any coding agent can point at a repo and produce a working, recorded collection.
 
-- [ ] `skill/apiproof/SKILL.md`: the workflow (discover → inventory → write items → lint → run → record → build), rules for what to test per endpoint (happy path, validation error, missing or invalid auth, not found, and the main business rule), and safety rules (never add hosts to allowed hosts on its own, never write secrets)
-- [ ] `references/x-assert.md`: a compact grammar plus examples, written for agents
-- [ ] `references/discovery.md`: where routes live in Express, Fastify, NestJS, FastAPI, Flask, Django/DRF, Rails, Laravel, Spring, ASP.NET, Gin/Echo, Axum/Actix, and Phoenix
-- [ ] `apiproof inventory add|list`: the agent records endpoints with source file:line, and the CLI validates the format
-- [ ] `apiproof coverage`: inventory vs. collection. Lists untested endpoints and items with no matching endpoint. Has JSON output
-- [ ] `apiproof add`: scaffolds a valid item from method + path, so the agent edits a correct template instead of writing JSON from scratch
-- [ ] Evals: run the skill against `examples/` (start with Express, FastAPI, Spring and Laravel) and record coverage and lint-pass rate per app
+- [x] `skill/apiproof/SKILL.md`: the workflow (discover → inventory → write items → lint → run → record → build), rules for what to test per endpoint (happy path, validation error, missing or invalid auth, not found, and the main business rule), and safety rules (never add hosts to allowed hosts on its own, never write secrets)
+- [x] `references/x-assert.md`: a compact grammar plus examples, written for agents
+- [x] `references/discovery.md`: where routes live in Express, Fastify, NestJS, FastAPI, Flask, Django/DRF, Rails, Laravel, Spring, ASP.NET, Gin/Echo, Axum/Actix, and Phoenix
+- [x] `apiproof inventory add|list`: the agent records endpoints with source file:line, and the CLI validates the format (lint now validates `inventory.json` strictly; SPEC §6, §16.1)
+- [x] `apiproof coverage`: inventory vs. collection. Lists untested endpoints and items with no matching endpoint. Has JSON output
+- [x] `apiproof add`: scaffolds a valid item from method + path, so the agent edits a correct template instead of writing JSON from scratch
+- [x] Evals: run the skill against `examples/` and record coverage and lint-pass rate per app. Express and FastAPI apps, answer keys and `scripts/eval.sh` are in place (Phase 5b); results go in `examples/README.md`
+- [ ] Spring and Laravel versions of the example app, with answer keys
 
 Done when: on each example app, a fresh agent session reaches at least 90% endpoint coverage with all tests passing, without manual edits.
 

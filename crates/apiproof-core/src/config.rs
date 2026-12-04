@@ -104,7 +104,12 @@ pub fn parse_config(v: &Value) -> (Option<ProjectConfig>, Vec<Diagnostic>) {
         }
     }
     if let Some(Value::String(version)) = obj.get("version") {
-        check_version(version, &loc.key("version"), &mut diags);
+        check_version(
+            version,
+            &loc.key("version"),
+            VersionedFile::CONFIG,
+            &mut diags,
+        );
     }
     if let Some(v) = obj.get("default_env")
         && !v.is_string()
@@ -206,32 +211,60 @@ fn pattern_invalid_error(pattern: &Value, reason: &str, loc: &Loc) -> Diagnostic
     .spec(spec::CONFIG)
 }
 
+/// A file that carries a spec `version`: its name, for messages, and the
+/// code its version problems are reported under.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct VersionedFile {
+    pub name: &'static str,
+    pub code: &'static str,
+}
+
+impl VersionedFile {
+    pub(crate) const CONFIG: VersionedFile = VersionedFile {
+        name: "apiproof.json",
+        code: codes::CONFIG_VERSION_UNSUPPORTED,
+    };
+}
+
 /// Refuses a newer major version (SPEC §12).
-fn check_version(version: &str, loc: &Loc, diags: &mut Vec<Diagnostic>) {
+pub(crate) fn check_version(
+    version: &str,
+    loc: &Loc,
+    file: VersionedFile,
+    diags: &mut Vec<Diagnostic>,
+) {
     let major = |s: &str| s.split('.').next().and_then(|m| m.parse::<u64>().ok());
     let ours = major(SPEC_VERSION).expect("valid");
     match major(version) {
         Some(m) if m <= ours && version.split('.').count() == 2 => {}
-        Some(m) if m > ours => diags.push(
-            Diagnostic::error(
-                codes::CONFIG_VERSION_UNSUPPORTED,
-                format!("apiproof.json was written for spec {version}, newer than this apiproof understands ({SPEC_VERSION})"),
-            )
-            .at(loc)
-            .expected(format!("a {ours}.x version"))
-            .found_str(version)
-            .hint("upgrade apiproof")
-            .spec(spec::VERSIONING),
-        ),
-        _ => diags.push(
-            Diagnostic::error(codes::CONFIG_VERSION_UNSUPPORTED, format!("`version` {version:?} is not MAJOR.MINOR"))
-                .at(loc)
-                .expected("a version such as \"0.1\"")
-                .found_str(version)
-                .hint(format!("use \"version\": \"{SPEC_VERSION}\""))
-                .spec(spec::VERSIONING),
-        ),
+        Some(m) if m > ours => diags.push(newer_version_error(version, loc, file, ours)),
+        _ => diags.push(version_format_error(version, loc, file)),
     }
+}
+
+fn newer_version_error(version: &str, loc: &Loc, file: VersionedFile, ours: u64) -> Diagnostic {
+    let name = file.name;
+    Diagnostic::error(
+        file.code,
+        format!("{name} was written for spec {version}, newer than this apiproof understands ({SPEC_VERSION})"),
+    )
+    .at(loc)
+    .expected(format!("a {ours}.x version"))
+    .found_str(version)
+    .hint("upgrade apiproof")
+    .spec(spec::VERSIONING)
+}
+
+fn version_format_error(version: &str, loc: &Loc, file: VersionedFile) -> Diagnostic {
+    Diagnostic::error(
+        file.code,
+        format!("`version` {version:?} is not MAJOR.MINOR"),
+    )
+    .at(loc)
+    .expected("a version such as \"0.1\"")
+    .found_str(version)
+    .hint(format!("use \"version\": \"{SPEC_VERSION}\""))
+    .spec(spec::VERSIONING)
 }
 
 fn config_type(loc: &Loc, expected: &str, found: &Value, hint: &str) -> Diagnostic {

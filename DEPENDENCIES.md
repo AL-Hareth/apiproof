@@ -28,3 +28,14 @@ History: 60 in Phase 0 (23 used). Raised to 110 in Phase 2: reqwest with rustls 
 | `reqwest` 0.12 (default features off; `rustls-tls-webpki-roots`) | `apiproof-core` | HTTP client for `run`. rustls uses the `ring` backend, so no C toolchain or cmake is needed on Windows. Bundled webpki roots make TLS behave the same on every OS. No cookies, compression or JSON helpers: apiproof parses bodies itself | Hand-written HTTP/1.1 on tokio + tokio-rustls: fewer crates, but about 400 more lines to own (chunked encoding, redirects, timeouts) |
 | `regex-lite` | `apiproof-core` | The `regex` matcher (SPEC §3.2), compiled when a collection is parsed | `regex`: much larger, with Unicode tables we don't need |
 | `lexopt` | `apiproof-cli` | Tiny argument parser for the subcommands | `clap`: much larger; reconsider only if subcommands grow complex |
+
+## Example apps
+
+The apps in `examples/` are outside the Cargo workspace, so they don't count toward the crate budget and CI never installs or runs them. Their own dependencies:
+
+| App | Dependencies |
+| --- | --- |
+| `examples/express` | `express` 4 (npm; `package-lock.json` is committed) |
+| `examples/fastapi` | `fastapi`, `uvicorn` (pip, `requirements.txt`) |
+
+`scripts/eval.sh` needs `python3` to read JSON; it has no other dependencies.

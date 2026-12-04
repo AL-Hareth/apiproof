@@ -8,6 +8,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use apiproof_core::execute::execute;
 use apiproof_core::json::to_canonical_string;
+use apiproof_core::lint::display_path;
 use apiproof_core::runner::{RunOptions, load_run};
 use apiproof_core::save::finish_run;
 use apiproof_core::site::{SiteData, build_site};
@@ -145,16 +146,32 @@ fn files_and_bad_paths_are_errors() {
 }
 
 #[test]
-fn a_bad_inventory_is_a_warning() {
+fn a_bad_inventory_stops_the_build() {
     let dir = copy_fixture("basic");
     std::fs::write(
         dir.join("inventory.json"),
-        "{\"endpoints\": [{\"method\": 1}]}\n",
+        "{\"version\": \"0.1\", \"endpoints\": [{\"method\": 1}]}\n",
     )
     .unwrap();
+    let errors = build_site(&dir).unwrap_err();
+    let found: Vec<&str> = errors.iter().map(|error| error.code).collect();
+    assert_eq!(
+        found,
+        [
+            "inventory.wrong_type",
+            "inventory.field_missing",
+            "inventory.field_missing"
+        ]
+    );
+    assert_eq!(errors[0].file, display_path(&dir.join("inventory.json")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_missing_inventory_means_no_source_links() {
+    let dir = copy_fixture("basic");
+    std::fs::remove_file(dir.join("inventory.json")).unwrap();
     let site = build_site(&dir).unwrap();
-    assert_eq!(site.warnings.len(), 1);
-    assert_eq!(site.warnings[0].code, "inventory.invalid");
     assert!(site.data.items.iter().all(|item| item.source.is_none()));
     let _ = std::fs::remove_dir_all(&dir);
 }

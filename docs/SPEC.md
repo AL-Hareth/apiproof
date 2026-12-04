@@ -21,6 +21,7 @@ Contents:
 13. [Lint and diagnostics](#13-lint-and-diagnostics)
 14. [Running](#14-running)
 15. [Viewer](#15-viewer)
+16. [Agent commands](#16-agent-commands)
 
 ---
 
@@ -444,15 +445,34 @@ The endpoints that exist in the user's code, as found by an agent and recorded w
 
 | Field | Meaning |
 | --- | --- |
-| `method` | Upper-case HTTP method |
-| `path` | Path only, no host or query. Path parameters are written `{name}`, whatever the framework's own syntax (`:id`, `<int:id>`, `{id}`) |
-| `source.file` | Path relative to the project root, using `/` on every OS |
-| `source.line` | 1-based line number of the route definition |
+| `version` | Required. Spec version the file was written for (§12) |
+| `endpoints` | Required. Array of endpoints |
+| `method` | Required. Upper-case HTTP method |
+| `path` | Required. Path only, in canonical form (below) |
+| `source.file` | Required. Path relative to the project root, using `/` on every OS. Not absolute, and no `..` segment |
+| `source.line` | Required. 1-based line number of the route definition |
 | `framework` | Optional free-text hint, such as `express`, `fastapi`, `spring` |
 
-Endpoints are kept sorted by `path`, then `method`. For coverage matching, a collection item's path segments that are `:name`, `{name}` or a whole `{{var}}` count as parameters.
+The project root is the directory that holds `.apiproof/` (for a project directory not named `.apiproof`, such as the test fixtures, the project directory itself).
 
-The file is optional. Until `apiproof inventory` validates it (Phase 5), the viewer reads it leniently: an entry without a string `method` and `path`, a string `source.file` and an integer `source.line` is skipped with an `inventory.invalid` warning, and so is a file that isn't valid JSON or has no `endpoints` array.
+**Canonical paths.** A path starts with `/`, has no query, fragment, empty segment or trailing `/` (except the root path `/`), and writes every path parameter as `{name}`, whatever the framework's own syntax. `apiproof inventory add` rewrites paths into this form; lint rejects any other form, with the canonical path in the hint:
+
+| Written | Canonical |
+| --- | --- |
+| `/users/:id`, `/users/:id(\d+)` (Express, Gin, Rails) | `/users/{id}` |
+| `/files/*filepath`, `/files/{*rest}` (Gin, Axum) | `/files/{filepath}`, `/files/{rest}` |
+| `/users/<int:id>`, `/users/<id>` (Flask, Django) | `/users/{id}` |
+| `/users/{id:int}`, `/users/{id?}` (ASP.NET, Laravel) | `/users/{id}` |
+| `/posts/[slug]`, `/docs/[...path]` (Next.js) | `/posts/{slug}`, `/docs/{path}` |
+| `{{base_url}}/users/{{id}}`, `http://localhost:3000/users?page=2` | `/users/{id}`, `/users` |
+
+A parameter name is the leading run of `[A-Za-z0-9_-]` characters inside the syntax (`{id:\d+}` → `id`).
+
+The same method and path MUST NOT appear twice. Writers keep endpoints sorted by `path`, then `method`; readers accept any order.
+
+For matching (`coverage`, §16.2, and the viewer's source links, §15.3), a collection item's path segments that are `:name`, `{name}` or a whole `{{var}}` count as parameters.
+
+The file is optional: without it, `coverage` reports `file.missing` and the viewer shows no source links. When it exists, `lint`, `run`, `serve`, `build`, `add` and `coverage` validate it (§13), so a malformed inventory stops them.
 
 ## 7. Environment files
 
@@ -556,10 +576,11 @@ The spec version is `MAJOR.MINOR`. Until 1.0, any minor version may change forma
 - **0.1, Phase 2 amendment** (2026-12-03): Added §14 (running: options, preflight, the run report and JUnit output), the run and network diagnostic codes in §13.2, the auth and form-data decisions (§2.2), and regex validation at load time (§3.2). No stored file format changed, so the version stays 0.1.
 - **0.1, Phase 3 amendment** (2026-12-04): Added `run --record` (§14.5) and the run log (§14.6). `x-volatile` accepts `header:<Name>` entries (§4.1). `x-meta` drops `duration_ms` and `last_run`, and changes only on a real change (§4.2). Redaction gained its two-step order and learned secrets (§5). New codes `volatile.header_invalid` and `config.pattern_invalid`; a write failure after a run exits 2 (§10). The version stays 0.1: the formats are still a draft and no released tool wrote the old `x-meta` shape.
 - **0.1, Phase 4 amendment** (2026-12-04): Added §15 (the viewer: `serve`, `build` and `site.json`), the lenient `inventory.json` read (§6), and the codes `inventory.invalid`, `serve.bind_failed` and `build.would_overwrite`. No stored file format changed, so the version stays 0.1.
+- **0.1, Phase 5 amendment** (2026-12-04): Added §16 (the agent commands `inventory add`, `inventory list`, `coverage` and `add`). `inventory.json` is now validated strictly by lint, with canonical paths and no duplicates (§6), replacing the lenient read and its `inventory.invalid` warning (never released) with the `inventory.*` codes in §13.2. New codes `inventory.source_not_found`, `add.item_exists` and `add.folder_is_request`. The file's fields didn't change, so the version stays 0.1.
 
 ## 13. Lint and diagnostics
 
-`apiproof lint [PATH] [--format human|json]` checks a project and reports every problem in one pass. `PATH` may be a `.apiproof/` directory, a directory holding `collection.json` (the fixture layout), a project root containing `.apiproof/`, or a single collection file. For a project it checks `apiproof.json`, `collection.json` and every `environments/*.json`, in that order.
+`apiproof lint [PATH] [--format human|json]` checks a project and reports every problem in one pass. `PATH` may be a `.apiproof/` directory, a directory holding `collection.json` (the fixture layout), a project root containing `.apiproof/`, or a single collection file. For a project it checks `apiproof.json`, `collection.json`, `inventory.json` (when it exists) and every `environments/*.json`, in that order.
 
 Exit code 0 means no errors (warnings are allowed); 2 means at least one error, including invalid JSON or a missing project.
 
@@ -676,7 +697,17 @@ Command-line usage errors use the same shape, on stderr in human format, or on s
 | `env.secret_in_committed_file` | warning | A `"type": "secret"` value has a value in a committed (non-`.secrets.json`) environment file |
 | `env.not_found` | error | `run --env NAME` names an environment with no `environments/NAME.json` |
 | `init.root_not_found` | error | The directory given to `init` doesn't exist |
-| `inventory.invalid` | warning | `inventory.json` isn't valid JSON, has no `endpoints` array, or has an entry missing `method`, `path` or `source`; the entry (or file) is skipped (§6, §15) |
+| `inventory.wrong_type` | error | An `inventory.json` field (or an endpoint given to `inventory add --json`) has the wrong JSON type |
+| `inventory.field_missing` | error | `version`, `endpoints`, or an endpoint's `method`, `path`, `source`, `source.file` or `source.line` is missing |
+| `inventory.unknown_field` | warning | An inventory, endpoint or `source` object has a field this version doesn't know; it is kept |
+| `inventory.version_unsupported` | error | `version` is not `MAJOR.MINOR`, or its major version is newer than apiproof's |
+| `inventory.method_invalid` | error | `method` isn't an upper-case HTTP method |
+| `inventory.path_invalid` | error | `path` isn't in canonical form (§6); the hint has the canonical path |
+| `inventory.source_invalid` | error | `source.file` is empty, absolute, uses `\` or contains `..`, or `source.line` is 0 |
+| `inventory.duplicate` | error | The same method and path appear twice |
+| `inventory.source_not_found` | warning | `inventory add`: an endpoint's `source.file` doesn't exist under the project root, or has fewer than `source.line` lines (§16.1) |
+| `add.item_exists` | error | `add`: the folder already has an item with that name (§16.3) |
+| `add.folder_is_request` | error | `add`: a `--folder` segment names a request, not a folder (§16.3) |
 | `serve.bind_failed` | error | `serve` can't listen on `127.0.0.1:<port>`, usually because the port is taken |
 | `build.would_overwrite` | error | `build`'s output directory holds an `index.html`, `app.js` or `app.css` that an earlier `build` didn't write; nothing is written (§15.2) |
 | `variable.unresolved` | error | A `{{name}}` resolves nowhere (§8). Before the run: exit 2, nothing sent. During the run (e.g. after a failed capture): that item fails and isn't sent |
@@ -1001,3 +1032,111 @@ Each `x-assert` entry becomes one sentence, in `x-assert` order (status, headers
 Several operators on one path are joined with "and". Long values are cut at 120 characters with `…`.
 
 A curl command has the method (left out for a `GET` without a body), the URL, one `-H` per enabled header, plus the `Content-Type` that `run` would add (§14.2), and the body: `--data-raw` for a raw body, one `--data-urlencode` per enabled urlencoded field, nothing for bodies apiproof can't send. Every value is single-quoted for a POSIX shell. Variables are filled in from the collection variables and the environment's committed values, except values with `"type": "secret"`, in one pass (§8). Anything else (secrets, captured values, dynamic variables) stays as `{{name}}`.
+
+## 16. Agent commands
+
+These commands let an agent build a collection from a codebase: record the endpoints it finds (`inventory add`), scaffold an item per endpoint (`add`), and see what is still untested (`coverage`). Each takes a project `PATH` as `run` does (§14), default `.apiproof`, accepts `--format human|json`, and reports problems as diagnostics (§13) in the lint document shape, exit 2. `add` and `coverage` lint the project first (without secrets files, as the viewer does, §15) and stop when it has errors; `inventory` validates only `inventory.json`, so endpoints can be recorded before the collection is ready.
+
+### 16.1 `inventory`
+
+`apiproof inventory add [PATH] --method M --path P --source FILE:LINE [--framework F] [--format human|json]` records one endpoint. `apiproof inventory add [PATH] --json FILE [--format human|json]` records many: `FILE` (or `-` for stdin) holds a JSON array of endpoints in the §6 format, or a whole inventory document; diagnostics point into it (`file` is the path given, or `-`). `--json` can't be combined with the single-endpoint flags (`cli.bad_value`).
+
+| Option | Meaning |
+| --- | --- |
+| `--method M` | HTTP method; lower case is accepted and upper-cased |
+| `--path P` | Route path in any syntax from §6's table; written in canonical form |
+| `--source FILE:LINE` | Where the route is defined, split at the last `:` |
+| `--framework F` | Optional hint |
+| `--json FILE` | Endpoints to add, instead of the flags above |
+
+`inventory add` creates `inventory.json` (`{"version": "0.1", "endpoints": []}`) if it doesn't exist. Every endpoint is validated as in §6, except that paths may be in any form; then each path is rewritten in canonical form. If any endpoint, or the existing file, has an error, nothing is written and every diagnostic is reported. Otherwise each endpoint is added, or, when an endpoint with the same method and path exists, its `source` (and `framework`, when given) is replaced; other fields of an existing entry are kept. The file is then sorted (§6) and written in canonical form (§11).
+
+After writing, each endpoint's source is checked: an `inventory.source_not_found` warning is reported when `source.file` doesn't exist under the project root (§6) or has fewer than `source.line` lines. These checks catch guessed locations; they are warnings, and lint doesn't repeat them.
+
+`--format json` prints:
+
+```json
+{
+  "file": ".apiproof/inventory.json",
+  "added": ["GET /users/{id}"],
+  "updated": [],
+  "unchanged": ["POST /users"],
+  "normalized": [{ "from": "/users/:id", "to": "/users/{id}" }],
+  "warnings": []
+}
+```
+
+`apiproof inventory list [PATH] [--format human|json]` prints the endpoints, one per line (`GET     /users/{id}  src/routes/users.ts:42 (express)`), or `{"endpoints", "warnings"}`. A project without `inventory.json` is `file.missing`.
+
+### 16.2 `coverage`
+
+`apiproof coverage [PATH] [--format human|json]` matches every request item in the collection to the inventory endpoint its method and URL point at, as the viewer does (§15.3: same method, segment-by-segment path match, most literal segments wins). An endpoint is covered when at least one item matches it. Exit code 0 whatever the coverage (thresholds come with `check`), 2 when the project doesn't lint or has no `inventory.json` (`file.missing`).
+
+```json
+{
+  "total": 3,
+  "covered": 2,
+  "percent": 66,
+  "tested": [
+    {
+      "method": "GET",
+      "path": "/users/{id}",
+      "source": { "file": "src/routes/users.ts", "line": 42 },
+      "items": [
+        { "path": "Users/Get user", "index": [1, 0], "method": "GET", "url": "{{base_url}}/users/{{user_id}}", "statuses": ["200"] },
+        { "path": "Users/Get missing user", "index": [1, 1], "method": "GET", "url": "{{base_url}}/users/usr_missing", "statuses": ["404"] }
+      ]
+    }
+  ],
+  "untested": [
+    {
+      "method": "DELETE",
+      "path": "/users/{id}",
+      "source": { "file": "src/routes/users.ts", "line": 60 },
+      "add_command": "apiproof add --method DELETE --path '/users/{id}'"
+    }
+  ],
+  "unmatched_items": [],
+  "warnings": []
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `total`, `covered` | Endpoints in the inventory, and those with at least one matching item |
+| `percent` | `covered * 100 / total`, rounded down; 0 when the inventory is empty |
+| `tested` | Covered endpoints, in inventory order, each with its matching items in document order |
+| `items[].statuses` | The statuses the item's `x-assert.status` accepts, as strings (`"201"`, `"2xx"`); empty when it checks none. Shows whether error cases are tested |
+| `untested` | Endpoints no item matches, in inventory order. `add_command` scaffolds an item for one; it names `PATH` when it isn't the default |
+| `unmatched_items` | Request items that match no endpoint, in document order: a missing inventory entry, or a test of an endpoint that no longer exists |
+
+### 16.3 `add`
+
+`apiproof add [PATH] --method M --path P [--name NAME] [--folder A/B] [--status CODE] [--format human|json]` appends a new request item to `collection.json`, so an agent edits a valid item instead of writing one from scratch.
+
+| Option | Meaning |
+| --- | --- |
+| `--method M` | HTTP method; upper-cased. Not an HTTP method: `request.method_invalid` |
+| `--path P` | Endpoint path in any syntax from §6's table |
+| `--name NAME` | Item name. Default: `METHOD /canonical-path`, e.g. `GET /users/{id}` |
+| `--folder A/B` | Folder path from the collection root; missing folders are created at the end of their parent |
+| `--status CODE` | Expected status, 100 to 599. Default: 201 for POST, 204 for DELETE, 200 otherwise |
+
+The new item is appended to the end of the folder (or the collection root), with keys in this order:
+
+```json
+{
+  "name": "POST /users/{id}/posts",
+  "request": {
+    "method": "POST",
+    "header": [],
+    "body": { "mode": "raw", "raw": "{}", "options": { "raw": { "language": "json" } } },
+    "url": "{{base_url}}/users/{{id}}/posts"
+  },
+  "x-assert": { "status": 201 }
+}
+```
+
+The URL is `{{base_url}}` plus the canonical path, with each `{name}` parameter written as the variable `{{name}}`, so `run` reports `variable.unresolved` until the variable is defined or captured by an earlier item (§14.1). Only POST, PUT and PATCH get the empty JSON body; `run` adds its `Content-Type` (§14.2).
+
+If the folder already holds an item with that name, nothing is written (`add.item_exists`); so too when a `--folder` segment names a request (`add.folder_is_request`). The rest of `collection.json` is saved as it was loaded (§2.3, §11). `--format json` prints `{"file", "item_path", "item_index", "url", "warnings"}`.

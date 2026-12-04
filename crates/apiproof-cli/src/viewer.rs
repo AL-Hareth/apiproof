@@ -7,15 +7,15 @@ use std::process::ExitCode;
 
 use apiproof_core::diagnostic::{Diagnostic, codes, spec};
 use apiproof_core::json::to_canonical_string;
-use apiproof_core::lint::{LintReport, display_path};
+use apiproof_core::lint::display_path;
 use apiproof_core::site::{Site, build_site};
 use apiproof_viewer::{BuildReport, build_static};
 use lexopt::prelude::*;
 use serde_json::{Value, json};
 
 use crate::output::{
-    EXIT_ERROR, Format, format_diagnostic, lexopt_error, parse_format, print_report_errors,
-    report_json, unexpected_argument, unknown_option,
+    Format, lexopt_error, parse_format, print_errors, print_warnings, unexpected_argument,
+    unknown_option,
 };
 
 pub(crate) const SERVE_USAGE: &str = "\
@@ -268,24 +268,4 @@ fn print_built(report: &BuildReport, site: &Site) {
         "next: open {}/index.html in a browser, or publish {}/ (e.g. GitHub Pages)",
         report.out, report.out
     );
-}
-
-// ---------------------------------------------------------------------------
-// shared
-// ---------------------------------------------------------------------------
-
-fn print_warnings(warnings: &[Diagnostic]) {
-    for warning in warnings {
-        println!("{}", format_diagnostic(warning));
-    }
-}
-
-/// Problems that stopped the command: printed like lint output, exit 2.
-fn print_errors(problems: Vec<Diagnostic>, format: Format, outcome: &str) -> ExitCode {
-    let report = LintReport::new(problems);
-    match format {
-        Format::Json => print!("{}", report_json(&report)),
-        Format::Human => print_report_errors(&report, outcome),
-    }
-    ExitCode::from(EXIT_ERROR)
 }

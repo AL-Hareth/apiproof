@@ -1,0 +1,77 @@
+{
+  "version": "0.1",
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/api/auth/login",
+      "source": {
+        "file": "app/routers/auth.py",
+        "line": 17
+      },
+      "framework": "fastapi"
+    },
+    {
+      "method": "GET",
+      "path": "/api/health",
+      "source": {
+        "file": "app/main.py",
+        "line": 15
+      },
+      "framework": "fastapi"
+    },
+    {
+      "method": "GET",
+      "path": "/api/me",
+      "source": {
+        "file": "app/routers/auth.py",
+        "line": 27
+      },
+      "framework": "fastapi"
+    },
+    {
+      "method": "GET",
+      "path": "/api/notes",
+      "source": {
+        "file": "app/routers/notes.py",
+        "line": 18
+      },
+      "framework": "fastapi"
+    },
+    {
+      "method": "POST",
+      "path": "/api/notes",
+      "source": {
+        "file": "app/routers/notes.py",
+        "line": 24
+      },
+      "framework": "fastapi"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/notes/{note_id}",
+      "source": {
+        "file": "app/routers/notes.py",
+        "line": 83
+      },
+      "framework": "fastapi"
+    },
+    {
+      "method": "GET",
+      "path": "/api/notes/{note_id}",
+      "source": {
+        "file": "app/routers/notes.py",
+        "line": 51
+      },
+      "framework": "fastapi"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/notes/{note_id}",
+      "source": {
+        "file": "app/routers/notes.py",
+        "line": 59
+      },
+      "framework": "fastapi"
+    }
+  ]
+}
