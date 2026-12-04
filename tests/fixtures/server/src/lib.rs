@@ -24,7 +24,7 @@
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
@@ -69,14 +69,27 @@ impl Drop for FixtureServer {
     }
 }
 
-/// A `127.0.0.1` port that refuses connections for as long as this value
-/// lives. The socket is bound, so no other socket (such as a [`spawn`]ed
-/// server in a parallel test) can take the port, but it never listens, so
-/// connecting fails with "connection refused".
+/// Held while a port is being bound by [`spawn`], and for the whole life of
+/// a [`RefusedPort`], so a server in a parallel test can't be given the
+/// port a `RefusedPort` freed.
+static PORT_LOCK: Mutex<()> = Mutex::new(());
+
+/// Takes [`PORT_LOCK`]. A test that panicked while holding it doesn't
+/// matter here, so a poisoned lock is used as is.
+fn lock_ports() -> MutexGuard<'static, ()> {
+    PORT_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// A `127.0.0.1` port with nothing on it, so connecting fails with
+/// "connection refused" on every OS. While this value lives, [`spawn`]
+/// waits, so no fixture server in this test process can take the port.
+/// Don't call [`spawn`] while holding one: it would wait forever.
 pub struct RefusedPort {
-    // Held only to keep the port reserved.
-    _socket: tokio::net::TcpSocket,
     addr: SocketAddr,
+    // Held only to keep spawn() from binding until this is dropped.
+    _guard: MutexGuard<'static, ()>,
 }
 
 impl RefusedPort {
@@ -86,23 +99,30 @@ impl RefusedPort {
     }
 }
 
-/// Reserves a port that refuses connections; see [`RefusedPort`]. Needs no
-/// tokio runtime.
+/// Finds a free port and closes it again; see [`RefusedPort`]. The port is
+/// really closed rather than bound without listening: macOS silently drops
+/// connections to a bound socket that isn't listening, instead of refusing
+/// them. Needs no tokio runtime.
 pub fn refused_port() -> std::io::Result<RefusedPort> {
-    let socket = tokio::net::TcpSocket::new_v4()?;
-    socket.bind(SocketAddr::from(([127, 0, 0, 1], 0)))?;
-    let addr = socket.local_addr()?;
+    let guard = lock_ports();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+    drop(listener);
     Ok(RefusedPort {
-        _socket: socket,
         addr,
+        _guard: guard,
     })
 }
 
 /// Starts a server on an ephemeral port of `127.0.0.1`, inside the current
-/// tokio runtime.
+/// tokio runtime. Waits while a [`RefusedPort`] is alive.
 pub async fn spawn() -> std::io::Result<FixtureServer> {
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let addr = listener.local_addr()?;
+    let (listener, addr) = {
+        let _guard = lock_ports();
+        let listener = bind_ephemeral()?;
+        let addr = listener.local_addr()?;
+        (listener, addr)
+    };
     let (tx, rx) = oneshot::channel();
     tokio::spawn(async move {
         tokio::select! {
@@ -114,6 +134,14 @@ pub async fn spawn() -> std::io::Result<FixtureServer> {
         addr,
         shutdown: Some(tx),
     })
+}
+
+/// Binds `127.0.0.1:0` synchronously, so the port lock is never held across
+/// an `.await`.
+fn bind_ephemeral() -> std::io::Result<TcpListener> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    listener.set_nonblocking(true)?;
+    TcpListener::from_std(listener)
 }
 
 /// Serves connections from `listener` until the task is dropped.
