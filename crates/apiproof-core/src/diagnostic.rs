@@ -261,6 +261,7 @@ pub mod codes {
     pub const ASSERT_SCHEMA_LITE_INVALID: &str = "assert.schema_lite_invalid";
     pub const ASSERT_REGEX_INVALID: &str = "assert.regex_invalid";
     pub const VOLATILE_WRONG_TYPE: &str = "volatile.wrong_type";
+    pub const VOLATILE_HEADER_INVALID: &str = "volatile.header_invalid";
 
     // JSONPath
     pub const JSONPATH_MISSING_ROOT: &str = "jsonpath.missing_root";
@@ -275,6 +276,7 @@ pub mod codes {
     pub const CONFIG_FIELD_MISSING: &str = "config.field_missing";
     pub const CONFIG_UNKNOWN_FIELD: &str = "config.unknown_field";
     pub const CONFIG_VERSION_UNSUPPORTED: &str = "config.version_unsupported";
+    pub const CONFIG_PATTERN_INVALID: &str = "config.pattern_invalid";
     pub const ENV_WRONG_TYPE: &str = "env.wrong_type";
     pub const ENV_SECRET_IN_COMMITTED_FILE: &str = "env.secret_in_committed_file";
     pub const ENV_NOT_FOUND: &str = "env.not_found";
@@ -347,6 +349,7 @@ pub mod codes {
         ASSERT_SCHEMA_LITE_INVALID,
         ASSERT_REGEX_INVALID,
         VOLATILE_WRONG_TYPE,
+        VOLATILE_HEADER_INVALID,
         JSONPATH_MISSING_ROOT,
         JSONPATH_FILTER_UNSUPPORTED,
         JSONPATH_SLICE_UNSUPPORTED,
@@ -357,6 +360,7 @@ pub mod codes {
         CONFIG_FIELD_MISSING,
         CONFIG_UNKNOWN_FIELD,
         CONFIG_VERSION_UNSUPPORTED,
+        CONFIG_PATTERN_INVALID,
         ENV_WRONG_TYPE,
         ENV_SECRET_IN_COMMITTED_FILE,
         ENV_NOT_FOUND,
@@ -403,6 +407,8 @@ pub mod spec {
     pub const VERSIONING: &str = "SPEC.md#12-versioning-and-changelog";
     pub const LINT: &str = "SPEC.md#13-lint-and-diagnostics";
     pub const RUNNING: &str = "SPEC.md#14-running";
+    pub const RECORDING: &str = "SPEC.md#145-recording";
+    pub const RUN_LOG: &str = "SPEC.md#146-run-log";
     pub const EXIT_CODES: &str = "SPEC.md#10-exit-codes";
 }
 

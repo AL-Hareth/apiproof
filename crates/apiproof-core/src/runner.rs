@@ -5,19 +5,19 @@
 //! [`load_run`] returns a [`RunPlan`] or every problem it found. The CLI
 //! then asks for any [`Confirmation`]s and calls [`crate::execute::execute`].
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::Value;
 
 use crate::assert::{Matcher, Op};
-use crate::config::{Environment, ProjectConfig, parse_config, parse_environment};
+use crate::config::{Environment, ProjectConfig, Redaction, parse_config, parse_environment};
 use crate::diagnostic::{Diagnostic, Loc, codes, did_you_mean, spec};
 use crate::http::HttpOptions;
 use crate::lint::{
     LoadedCollection, display_path, lint_path, load_collection, resolve_project_dir,
 };
-use crate::model::{Body, Folder, Node, RequestItem};
+use crate::model::{Body, Collection, Folder, Node, RequestItem};
 use crate::positions::PositionIndex;
 use crate::safety::{host_allowed, needs_confirmation};
 use crate::vars::{Scope, references};
@@ -41,6 +41,8 @@ pub struct RunOptions {
     pub insecure: bool,
     pub follow_redirects: bool,
     pub timeout_secs: u64,
+    /// `--record`: save examples and `x-meta` into `collection.json`.
+    pub record: bool,
 }
 
 impl Default for RunOptions {
@@ -56,6 +58,7 @@ impl Default for RunOptions {
             insecure: false,
             follow_redirects: false,
             timeout_secs: DEFAULT_TIMEOUT_SECS,
+            record: false,
         }
     }
 }
@@ -85,6 +88,16 @@ pub struct RunPlan {
     pub options: RunOptions,
     /// Lint warnings, reported but never fatal.
     pub warnings: Vec<Diagnostic>,
+    /// The project directory; the run log goes in its `runs/`.
+    pub project_dir: PathBuf,
+    pub collection_path: PathBuf,
+    /// `collection.json` as loaded: the stored form that `--record` updates
+    /// and saves back.
+    pub tree: Value,
+    /// The typed view of the whole collection, not just selected items.
+    pub model: Collection,
+    /// `redaction` from `apiproof.json`.
+    pub redaction: Redaction,
 }
 
 impl RunPlan {
@@ -205,6 +218,11 @@ pub fn load_run(path: &Path, options: &RunOptions) -> Result<RunPlan, Vec<Diagno
         allowed_hosts: allowed_hosts(&project.config, options),
         options: options.clone(),
         warnings: lint.diagnostics,
+        collection_path: dir.join("collection.json"),
+        project_dir: dir,
+        tree: project.collection.value.clone(),
+        model: project.collection.model.clone(),
+        redaction: project.config.redaction.clone(),
     };
     let problems = preflight(&plan, &project.collection);
     if !problems.is_empty() {

@@ -6,6 +6,7 @@ use std::ffi::OsString;
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::SystemTime;
 
 use apiproof_core::diagnostic::{Diagnostic, codes, spec};
 use apiproof_core::execute::execute;
@@ -13,6 +14,7 @@ use apiproof_core::json::to_canonical_string;
 use apiproof_core::lint::LintReport;
 use apiproof_core::report::{RunReport, to_junit};
 use apiproof_core::runner::{Confirmation, RunOptions, RunPlan, load_run};
+use apiproof_core::save::finish_run;
 use lexopt::prelude::*;
 
 use crate::human::print_run_human;
@@ -44,10 +46,14 @@ OPTIONS:
     --timeout <SECS>         Per-request timeout (default: 30)
     --format <human|json>    Output format (default: human)
     --junit <FILE>           Also write a JUnit XML report to FILE
+    --record                 Save passing responses as examples, and x-meta,
+                             into collection.json (redacted)
     -h, --help               Print this help
 
+Every run writes a redacted log to runs/<timestamp>.json in the project.
+
 Exit code 0 all passed, 1 a test failed, 2 config or lint error (nothing
-sent), 3 network error.
+sent) or a file couldn't be written, 3 network error.
 ";
 
 const RUN_OPTIONS: &[&str] = &[
@@ -63,6 +69,7 @@ const RUN_OPTIONS: &[&str] = &[
     "--timeout",
     "--format",
     "--junit",
+    "--record",
     "--help",
 ];
 
@@ -102,13 +109,15 @@ pub(crate) fn cmd_run(parser: lexopt::Parser) -> Result<ExitCode, Diagnostic> {
     Ok(ExitCode::from(report.exit_code))
 }
 
-/// Executes the plan on a single-threaded tokio runtime.
+/// Executes the plan on a single-threaded tokio runtime, then records
+/// (with `--record`), writes the run log and masks the report.
 fn run_plan(plan: &RunPlan, confirmed: bool) -> RunReport {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("a single-threaded tokio runtime starts");
-    runtime.block_on(execute(plan, confirmed))
+    let output = runtime.block_on(execute(plan, confirmed));
+    finish_run(plan, output, SystemTime::now())
 }
 
 fn run_report_json(report: &RunReport) -> String {
@@ -196,6 +205,7 @@ fn parse_run_args(mut parser: lexopt::Parser) -> Result<Option<RunArgs>, Diagnos
             Long("yes") => options.yes = true,
             Long("insecure") => options.insecure = true,
             Long("follow-redirects") => options.follow_redirects = true,
+            Long("record") => options.record = true,
             Long("timeout") => {
                 options.timeout_secs = parse_timeout(&text_value(&mut parser, "--timeout")?)?
             }

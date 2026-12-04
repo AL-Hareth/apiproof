@@ -4,6 +4,8 @@
 use serde::Serialize;
 
 use crate::diagnostic::Diagnostic;
+use crate::record::ExampleChange;
+use crate::redact::Redactor;
 
 /// What happened to one item.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -50,6 +52,9 @@ pub struct ItemResult {
     pub captured: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub failures: Vec<ItemFailure>,
+    /// With `--record`: what happened to the item's saved example.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub example: Option<ExampleChange>,
 }
 
 /// The result of a whole run.
@@ -67,6 +72,13 @@ pub struct RunReport {
     /// Lint warnings for the project; they never fail a run.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<Diagnostic>,
+    /// Problems after the requests were sent, such as a file that couldn't
+    /// be written. Any of them makes the exit code 2.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub errors: Vec<Diagnostic>,
+    /// The run log written for this run (SPEC §14.6).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub log: Option<String>,
     pub items: Vec<ItemResult>,
 }
 
@@ -98,6 +110,8 @@ impl RunReport {
             duration_ms,
             exit_code: EXIT_PASSED,
             warnings: Vec::new(),
+            errors: Vec::new(),
+            log: None,
             items,
         };
         report.exit_code = report.compute_exit_code();
@@ -116,52 +130,51 @@ impl RunReport {
     }
 
     /// Replaces every secret value with `<redacted>` in every string of the
-    /// report. `secrets` should be longest first (see
+    /// report. `secrets` are the secrets file values (see
     /// [`crate::vars::Scope::secret_values`]).
     pub fn mask_secrets(&mut self, secrets: &[String]) {
-        if secrets.is_empty() {
-            return;
+        let mut redactor = Redactor::default();
+        for secret in secrets {
+            redactor.add_secret(secret);
         }
+        self.mask_with(&redactor);
+    }
+
+    /// Masks every string of the report that can hold a value from a
+    /// request or response: URLs, failure messages, expected/found/hint and
+    /// diffs, in items and warnings.
+    pub fn mask_with(&mut self, redactor: &Redactor) {
         for item in &mut self.items {
-            mask_item(item, secrets);
+            mask_item(item, redactor);
         }
         for warning in &mut self.warnings {
-            mask_diagnostic(warning, secrets);
+            mask_diagnostic(warning, redactor);
         }
     }
 }
 
-fn mask_item(item: &mut ItemResult, secrets: &[String]) {
+fn mask_item(item: &mut ItemResult, redactor: &Redactor) {
     if let Some(url) = &item.url {
-        item.url = Some(mask(url, secrets));
+        item.url = Some(redactor.mask_text(url));
     }
     for failure in &mut item.failures {
-        mask_diagnostic(&mut failure.diagnostic, secrets);
+        mask_diagnostic(&mut failure.diagnostic, redactor);
         for line in &mut failure.diff {
-            *line = mask(line, secrets);
+            *line = redactor.mask_text(line);
         }
     }
 }
 
-fn mask_diagnostic(diagnostic: &mut Diagnostic, secrets: &[String]) {
-    diagnostic.message = mask(&diagnostic.message, secrets);
+fn mask_diagnostic(diagnostic: &mut Diagnostic, redactor: &Redactor) {
+    diagnostic.message = redactor.mask_text(&diagnostic.message);
     let fields = [
         &mut diagnostic.expected,
         &mut diagnostic.found,
         &mut diagnostic.hint,
     ];
     for text in fields.into_iter().flatten() {
-        *text = mask(text, secrets);
+        *text = redactor.mask_text(text);
     }
-}
-
-/// `text` with every secret replaced by `<redacted>`.
-pub fn mask(text: &str, secrets: &[String]) -> String {
-    let mut masked = text.to_string();
-    for secret in secrets {
-        masked = masked.replace(secret.as_str(), "<redacted>");
-    }
-    masked
 }
 
 // ---------------------------------------------------------------------------
@@ -296,6 +309,7 @@ mod tests {
             duration_ms: Some(1234),
             captured: Vec::new(),
             failures: Vec::new(),
+            example: None,
         }
     }
 

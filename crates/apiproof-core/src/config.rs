@@ -141,7 +141,10 @@ pub fn parse_config(v: &Value) -> (Option<ProjectConfig>, Vec<Diagnostic>) {
                             string_list(val, &kat, r#"["X-Api-Key"]"#, &mut diags);
                         }
                         "patterns" => {
-                            string_list(val, &kat, r#"["sk_live_[A-Za-z0-9]{24}"]"#, &mut diags);
+                            if string_list(val, &kat, r#"["sk_live_[A-Za-z0-9]{24}"]"#, &mut diags)
+                            {
+                                check_patterns(val, &kat, &mut diags);
+                            }
                         }
                         "body_paths" => {
                             if string_list(val, &kat, r#"["$.password"]"#, &mut diags) {
@@ -170,6 +173,37 @@ pub fn parse_config(v: &Value) -> (Option<ProjectConfig>, Vec<Diagnostic>) {
     }
     let config = serde_json::from_value(v.clone()).ok();
     (config, diags)
+}
+
+/// Every `redaction.patterns` entry must compile, because a pattern that
+/// can't run would let secrets through.
+fn check_patterns(patterns: &Value, loc: &Loc, diags: &mut Vec<Diagnostic>) {
+    for (index, pattern) in patterns.as_array().into_iter().flatten().enumerate() {
+        let text = pattern.as_str().unwrap_or_default();
+        if let Err(error) = regex_lite::Regex::new(text) {
+            diags.push(pattern_invalid_error(
+                pattern,
+                &error.to_string(),
+                &loc.index(index),
+            ));
+        }
+    }
+}
+
+fn pattern_invalid_error(pattern: &Value, reason: &str, loc: &Loc) -> Diagnostic {
+    let first_line = reason.lines().find(|line| !line.trim().is_empty());
+    Diagnostic::error(
+        codes::CONFIG_PATTERN_INVALID,
+        "a `redaction.patterns` entry doesn't compile",
+    )
+    .at(loc)
+    .expected("a valid regex-lite pattern")
+    .found(pattern)
+    .hint(format!(
+        "{}; in JSON, a literal backslash is written `\\\\` (e.g. \"sk_[0-9a-f]{{32}}\")",
+        first_line.unwrap_or(reason).trim()
+    ))
+    .spec(spec::CONFIG)
 }
 
 /// Refuses a newer major version (SPEC §12).
@@ -479,6 +513,18 @@ mod tests {
             d[3].hint.as_deref(),
             Some("did you mean \"allowed_hosts\"?")
         );
+    }
+
+    #[test]
+    fn redaction_patterns_must_compile() {
+        let (config, diags) = parse_config(&json!({
+            "version": "0.1",
+            "name": "x",
+            "redaction": { "patterns": ["sk_[a-z]+", "([unclosed"] }
+        }));
+        assert!(config.is_none());
+        assert_eq!(codes_of(&diags), vec![codes::CONFIG_PATTERN_INVALID]);
+        assert_eq!(diags[0].field, "redaction.patterns[1]");
     }
 
     #[test]

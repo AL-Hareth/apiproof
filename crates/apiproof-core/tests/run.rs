@@ -9,7 +9,7 @@ use apiproof_core::diagnostic::{Diagnostic, codes};
 use apiproof_core::execute::execute;
 use apiproof_core::report::{Outcome, RunReport, to_junit};
 use apiproof_core::runner::{RunOptions, load_run};
-use apiproof_fixture_server::{PASSWORD, spawn};
+use apiproof_fixture_server::{PASSWORD, refused_port, spawn};
 
 fn fixture(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -30,7 +30,7 @@ async fn run(path: &Path, options: &RunOptions) -> RunReport {
         Ok(plan) => plan,
         Err(problems) => panic!("{problems:#?}"),
     };
-    execute(&plan, false).await
+    execute(&plan, false).await.report
 }
 
 /// The diagnostics from a run that fails before sending.
@@ -159,7 +159,7 @@ async fn failing_assertion_points_at_the_matcher() {
     assert_eq!(failure.expected.as_deref(), Some("\"bob@example.com\""));
     assert_eq!(failure.found.as_deref(), Some("\"ada@example.com\""));
     assert!(failure.file.ends_with("collection.json"));
-    assert_eq!((failure.line, failure.column), (Some(88), Some(11)));
+    assert_eq!((failure.line, failure.column), (Some(89), Some(11)));
     // Later items still run, with the capture from the failing item.
     assert_eq!(report.items[3].outcome, Outcome::Passed);
 }
@@ -191,9 +191,8 @@ async fn bail_stops_after_the_first_failure() {
 
 #[tokio::test]
 async fn connection_refused_is_a_network_error() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let base_url = format!("http://{}", listener.local_addr().unwrap());
-    drop(listener);
+    let refused = refused_port().unwrap();
+    let base_url = refused.base_url();
     let report = run(&fixture("basic"), &options_for(&base_url)).await;
     assert_eq!(report.exit_code, 3);
     assert_eq!(report.items[0].outcome, Outcome::NetworkError);

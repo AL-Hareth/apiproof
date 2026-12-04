@@ -30,6 +30,26 @@ fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
+/// A copy of a fixture project in a fresh temp directory, because every
+/// `run` writes a log into the project's `runs/`.
+fn copy_project(name: &str, fixture_name: &str) -> PathBuf {
+    let project = temp_dir(name);
+    std::fs::create_dir_all(project.join("environments")).unwrap();
+    for file in [
+        "apiproof.json",
+        "collection.json",
+        "environments/local.json",
+        "environments/local.secrets.json",
+    ] {
+        std::fs::copy(
+            Path::new(&fixture(fixture_name)).join(file),
+            project.join(file),
+        )
+        .unwrap();
+    }
+    project
+}
+
 fn stdout(o: &Output) -> String {
     String::from_utf8(o.stdout.clone()).unwrap()
 }
@@ -219,10 +239,15 @@ fn json(o: &Output) -> Value {
 #[test]
 fn run_basic_passes() {
     let base_url = format!("base_url={}", fixture_server());
-    let out = apiproof(&["run", &fixture("basic"), "--var", &base_url], None);
+    let project = copy_project("run-basic", "basic");
+    let out = apiproof(
+        &["run", project.to_str().unwrap(), "--var", &base_url],
+        None,
+    );
     let text = stdout(&out);
     assert_eq!(out.status.code(), Some(0), "{text}");
     assert!(text.contains("PASS  POST    Create user  201"), "{text}");
+    assert!(text.contains("log: "), "{text}");
     assert!(
         text.contains("passed: 5 passed, 0 failed, 0 network errors, 0 not run"),
         "{text}"
@@ -232,10 +257,11 @@ fn run_basic_passes() {
 #[test]
 fn run_json_report() {
     let base_url = format!("base_url={}", fixture_server());
+    let project = copy_project("run-json", "basic");
     let out = apiproof(
         &[
             "run",
-            &fixture("basic"),
+            project.to_str().unwrap(),
             "--var",
             &base_url,
             "--item",
@@ -252,6 +278,42 @@ fn run_json_report() {
     assert_eq!(report["items"][0]["item_path"], "Health");
     assert_eq!(report["items"][0]["outcome"], "passed");
     assert_eq!(report["items"][0]["status"], 200);
+    assert!(report["items"][0].get("example").is_none());
+    let log = report["log"].as_str().unwrap();
+    assert!(Path::new(log).is_file(), "{log}");
+}
+
+#[test]
+fn run_record_saves_examples_and_reports_them() {
+    let base_url = format!("base_url={}", fixture_server());
+    let project = copy_project("run-record", "basic");
+    let args = [
+        "run",
+        project.to_str().unwrap(),
+        "--var",
+        &base_url,
+        "--record",
+        "--format",
+        "json",
+    ];
+    let first = apiproof(&args, None);
+    assert_eq!(first.status.code(), Some(0), "{}", stdout(&first));
+    let report = json(&first);
+    assert_eq!(report["items"][0]["example"], "added");
+    let after_first = std::fs::read_to_string(project.join("collection.json")).unwrap();
+    assert!(after_first.contains("\"200 OK\""), "{after_first}");
+
+    let second = apiproof(&args, None);
+    assert_eq!(json(&second)["items"][2]["example"], "unchanged");
+    let after_second = std::fs::read_to_string(project.join("collection.json")).unwrap();
+    assert_eq!(after_first, after_second);
+
+    let human = apiproof(&args[..5], None);
+    assert!(
+        stdout(&human).contains("recorded: 0 added, 0 updated, 5 unchanged"),
+        "{}",
+        stdout(&human)
+    );
 }
 
 #[test]
@@ -302,11 +364,17 @@ fn run_failure_writes_junit_and_exits_1() {
 
 #[test]
 fn run_network_error_exits_3() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let base_url = format!("base_url=http://{}", listener.local_addr().unwrap());
-    drop(listener);
+    let refused = apiproof_fixture_server::refused_port().unwrap();
+    let base_url = format!("base_url={}", refused.base_url());
+    let project = copy_project("run-network", "basic");
     let out = apiproof(
-        &["run", &fixture("basic"), "--var", &base_url, "--bail"],
+        &[
+            "run",
+            project.to_str().unwrap(),
+            "--var",
+            &base_url,
+            "--bail",
+        ],
         None,
     );
     let text = stdout(&out);

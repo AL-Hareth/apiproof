@@ -6,11 +6,16 @@
 //! Nothing that fails before sending is ever sent. `--bail` stops after the
 //! first item that fails; the rest are reported as not run. Secret values
 //! are masked in the report before it is returned.
+//!
+//! Besides the report, a run returns every request/response pair it saw
+//! ([`Exchange`]) and the final variable scope, for recording and the run
+//! log (see [`crate::save`]). Those still hold secrets, and must go through
+//! a [`crate::redact::Redactor`] before anything is written.
 
 use std::time::Instant;
 
 use crate::assert::Assert;
-use crate::check::{CheckResult, check_response};
+use crate::check::{CheckResult, Response, check_response};
 use crate::diagnostic::{Diagnostic, Loc, codes, spec};
 use crate::http::{BuildError, Client, NetworkError, Prepared, form_encode};
 use crate::model::{Body, RequestItem};
@@ -19,12 +24,42 @@ use crate::runner::{RunPlan, host_not_allowed_error, item_loc, parse_url, url_in
 use crate::safety::{host_allowed, needs_confirmation};
 use crate::vars::Scope;
 
+/// One request that got a response. Holds unredacted data; never write it
+/// as is.
+#[derive(Debug, Clone)]
+pub struct Exchange {
+    pub item_index: Vec<usize>,
+    pub request: Prepared,
+    pub response: Response,
+}
+
+/// Everything a run produced.
+#[derive(Debug, Clone)]
+pub struct RunOutput {
+    /// The report, with secrets-file values already masked.
+    pub report: RunReport,
+    /// Every request that got a response, in run order.
+    pub exchanges: Vec<Exchange>,
+    /// The variable scope at the end of the run, captures included.
+    pub final_scope: Scope,
+}
+
+/// What changes as the run goes: variables (captures) and the exchanges
+/// seen so far.
+struct RunState {
+    scope: Scope,
+    exchanges: Vec<Exchange>,
+}
+
 /// Runs every selected item. `confirmed` is true when the user agreed to
 /// the plan's [`RunPlan::confirmations`] (or passed `--yes`).
-pub async fn execute(plan: &RunPlan, confirmed: bool) -> RunReport {
+pub async fn execute(plan: &RunPlan, confirmed: bool) -> RunOutput {
     let started = Instant::now();
     let secrets = plan.scope.secret_values();
-    let mut scope = plan.scope.clone();
+    let mut state = RunState {
+        scope: plan.scope.clone(),
+        exchanges: Vec::new(),
+    };
     let mut results = Vec::new();
     let client = Client::new(&plan.http_options());
     let mut stopped = false;
@@ -36,7 +71,7 @@ pub async fn execute(plan: &RunPlan, confirmed: bool) -> RunReport {
                 plan,
                 confirmed: confirmed || plan.options.yes,
             };
-            run_item(&context, &client, item, &mut scope).await
+            run_item(&context, &client, item, &mut state).await
         };
         stopped = stopped || (plan.options.bail && is_failure(result.outcome));
         results.push(locate_failures(plan, result));
@@ -50,7 +85,11 @@ pub async fn execute(plan: &RunPlan, confirmed: bool) -> RunReport {
     );
     report.warnings = plan.warnings.clone();
     report.mask_secrets(&secrets);
-    report
+    RunOutput {
+        report,
+        exchanges: state.exchanges,
+        final_scope: state.scope,
+    }
 }
 
 /// What every item needs to know about the run.
@@ -81,6 +120,7 @@ fn empty_result(item: &RequestItem) -> ItemResult {
         duration_ms: None,
         captured: Vec::new(),
         failures: Vec::new(),
+        example: None,
     }
 }
 
@@ -97,11 +137,11 @@ async fn run_item(
     context: &ItemContext<'_>,
     client: &Result<Client, NetworkError>,
     item: &RequestItem,
-    scope: &mut Scope,
+    state: &mut RunState,
 ) -> ItemResult {
     let mut result = empty_result(item);
     let loc = item_loc(item);
-    let prepared = match prepare(item, scope, &loc) {
+    let prepared = match prepare(item, &state.scope, &loc) {
         Ok(prepared) => prepared,
         Err(problems) => return failed(result, problems),
     };
@@ -124,8 +164,14 @@ async fn run_item(
     result.duration_ms = Some(response.duration_ms);
     let default_assert = Assert::default();
     let assert = item.x_assert.as_ref().unwrap_or(&default_assert);
-    let checked = check_response(assert, &response, scope, &loc);
-    apply_check(result, checked, scope)
+    let checked = check_response(assert, &response, &state.scope, &loc);
+    let result = apply_check(result, checked, &mut state.scope);
+    state.exchanges.push(Exchange {
+        item_index: item.index.clone(),
+        request: prepared,
+        response,
+    });
+    result
 }
 
 /// Stores captures and records failures from checking the response.

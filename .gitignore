@@ -1,3 +1,4 @@
 /target
 *.secrets.json
 !tests/fixtures/**/*.secrets.json
+tests/fixtures/*/runs/

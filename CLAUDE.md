@@ -6,11 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Language-agnostic API testing and docs for AI agents. Rust workspace; see docs/PLAN.md (phases) and docs/SPEC.md (formats).
 
-**Current state:** Phases 0–2 done: `apiproof-core` has the collection model, x-assert model, JSONPath, lint, init, templating and the runner; the CLI has `lint`, `init` and `run`. Check PLAN.md's checkboxes to see which phase is next.
+**Current state:** Phases 0–3 done: `apiproof-core` has the collection model, x-assert model, JSONPath, lint, init, templating, the runner, redaction and recording; the CLI has `lint`, `init` and `run` (with `--record`). Check PLAN.md's checkboxes to see which phase is next. `apiproof-viewer` is still a stub (Phase 4), and the `ui/`, `skill/`, `plugin/` and `examples/` directories in PLAN.md's layout don't exist yet.
 
 ## Rules
 - Small dependencies only. tokio is the only async runtime; no frameworks. Ask before adding any crate, and record it in DEPENDENCIES.md. PLAN.md's "Dependency policy" table lists the pre-approved crates (serde/serde_json with `preserve_order`, reqwest with rustls and default features off, lexopt, regex-lite); JSONPath, `{{var}}` templating, diffing and JUnit XML are written in-house.
-- SPEC.md is the contract. If a change affects a file format, update SPEC.md in the same PR.
+- SPEC.md is the contract. If a change affects a file format, update SPEC.md in the same PR and add a line to its §12 changelog.
 - Never execute JavaScript. Assertions are data (x-assert).
 - Never write secrets to disk; redaction runs before every write.
 - Output files are deterministic: stable key order, 2-space indent, trailing newline.
@@ -32,7 +32,7 @@ Language-agnostic API testing and docs for AI agents. Rust workspace; see docs/P
 - cargo run -p apiproof-cli -- run tests/fixtures/basic --var base_url=http://127.0.0.1:8787   # with the fixture server running; add --format json
 
 ## Architecture (see PLAN.md "Layout")
-- `crates/apiproof-core`: model, lint, JSONPath, templating, assertions, runner. Must stay usable without the CLI, because a later MCP server will reuse it. A run is `runner::load_run` (load, lint, filters, scope, preflight: nothing sent on error), then `execute::execute` (async, per item: `vars` → `safety` → `http` → `check`/`matcher`), producing a `report::RunReport`. The core never prompts: the CLI asks about `RunPlan::confirmations()`.
+- `crates/apiproof-core`: model, lint, JSONPath, templating, assertions, runner. Must stay usable without the CLI, because a later MCP server will reuse it. A run is `runner::load_run` (load, lint, filters, scope, preflight: nothing sent on error), then `execute::execute` (async, per item: `vars` → `safety` → `http` → `check`/`matcher`), producing a `RunOutput` (report + raw request/response `Exchange`s + final scope), then `save::finish_run` (build a `redact::Redactor`, `record` examples/`x-meta` into the stored tree with `--record`, write `runlog` to `runs/`, mask the report). `Exchange`s hold unredacted secrets: anything written goes through the `Redactor` first. The core never prompts: the CLI asks about `RunPlan::confirmations()`.
 - `crates/apiproof-cli`: the binary.
 - `crates/apiproof-viewer`: hand-written static server on `tokio::net::TcpListener` serving `ui/` (vanilla HTML/CSS/JS, embedded with `include_str!`/`include_bytes!`, no build step, no CDN).
 - `tests/fixtures/`: project-shaped fixtures (`basic`, `folders-vars`, `matchers`, `postman-export`, `invalid`) plus `server/`, the `apiproof-fixture-server` crate (hand-written HTTP/1.1 on tokio; routes and test credentials are documented in its `lib.rs`). Fixture JSON must stay canonical; `server/tests/fixtures_format.rs` enforces it. See `tests/fixtures/README.md`.
@@ -45,5 +45,6 @@ Language-agnostic API testing and docs for AI agents. Rust workspace; see docs/P
 
 ## Working style
 - One phase per session. Plan first and wait for approval.
-- Write tests alongside the code; integration tests use the fixture server, never the network.
+- Write tests alongside the code; integration tests use the fixture server, never the network. They live in `crates/apiproof-core/tests/` (`lint`, `roundtrip`, `run`), `crates/apiproof-cli/tests/cli.rs` and `tests/fixtures/server/tests/`.
 - Tick tasks in docs/PLAN.md when they're done.
+- Each phase lands as its own PR; update the "Current state" line above when a phase is done.

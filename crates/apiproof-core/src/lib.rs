@@ -10,6 +10,7 @@
 
 pub mod assert;
 pub mod check;
+pub mod clock;
 pub mod config;
 pub mod diagnostic;
 pub mod diff;
@@ -22,9 +23,13 @@ pub mod lint;
 pub mod matcher;
 pub mod model;
 pub mod positions;
+pub mod record;
+pub mod redact;
 pub mod report;
+pub mod runlog;
 pub mod runner;
 pub mod safety;
+pub mod save;
 pub mod vars;
 
 pub use diagnostic::{Diagnostic, Severity};

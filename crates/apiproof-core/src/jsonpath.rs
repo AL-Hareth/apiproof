@@ -71,6 +71,91 @@ impl JsonPath {
     }
 }
 
+impl JsonPath {
+    /// Replaces every value the path matches in `root` with `with`, and
+    /// returns how many were replaced. Used to blank out volatile and
+    /// redacted body fields before they are written.
+    pub fn replace_all(&self, root: &mut Value, with: &Value) -> usize {
+        replace_matches(&self.segments, root, with)
+    }
+}
+
+/// Applies the first segment to `value`, then the rest to what it selects.
+/// With no segments left, `value` itself is a match.
+fn replace_matches(segments: &[Segment], value: &mut Value, with: &Value) -> usize {
+    let (segment, rest) = match segments.split_first() {
+        Some(split) => split,
+        None => {
+            *value = with.clone();
+            return 1;
+        }
+    };
+    match segment {
+        Segment::Child(key) => match value.get_mut(key.as_str()) {
+            Some(child) => replace_matches(rest, child, with),
+            None => 0,
+        },
+        Segment::Index(index) => match array_element_mut(value, *index) {
+            Some(element) => replace_matches(rest, element, with),
+            None => 0,
+        },
+        Segment::Wildcard => replace_in_children(rest, value, with),
+        Segment::Descendant(key) => replace_descendants(key, rest, value, with),
+    }
+}
+
+/// `[*]`: applies `rest` to every array element or object value.
+fn replace_in_children(rest: &[Segment], value: &mut Value, with: &Value) -> usize {
+    let mut count = 0;
+    match value {
+        Value::Array(elements) => {
+            for element in elements {
+                count += replace_matches(rest, element, with);
+            }
+        }
+        Value::Object(fields) => {
+            for child in fields.values_mut() {
+                count += replace_matches(rest, child, with);
+            }
+        }
+        _ => {}
+    }
+    count
+}
+
+/// `..key`: applies `rest` to every member named `key`, at any depth.
+fn replace_descendants(key: &str, rest: &[Segment], value: &mut Value, with: &Value) -> usize {
+    let mut count = 0;
+    match value {
+        Value::Object(fields) => {
+            for (name, child) in fields.iter_mut() {
+                if name == key {
+                    count += replace_matches(rest, child, with);
+                }
+                count += replace_descendants(key, rest, child, with);
+            }
+        }
+        Value::Array(elements) => {
+            for element in elements {
+                count += replace_descendants(key, rest, element, with);
+            }
+        }
+        _ => {}
+    }
+    count
+}
+
+/// The mutable counterpart of [`array_element`].
+fn array_element_mut(value: &mut Value, index: i64) -> Option<&mut Value> {
+    let elements = value.as_array_mut()?;
+    let len = elements.len() as i64;
+    let position = if index < 0 { len + index } else { index };
+    if position < 0 {
+        return None;
+    }
+    elements.get_mut(position as usize)
+}
+
 /// Adds what one segment selects from `value` to `out`.
 fn apply_segment<'a>(segment: &Segment, value: &'a Value, out: &mut Vec<&'a Value>) {
     match segment {
@@ -514,5 +599,36 @@ mod tests {
     fn missing_root_hint_suggests_a_fix() {
         let e = JsonPath::parse("status").unwrap_err();
         assert_eq!(e.hint, "write `$.status`");
+    }
+
+    fn replaced(path: &str, mut value: Value) -> (Value, usize) {
+        let count = JsonPath::parse(path)
+            .unwrap()
+            .replace_all(&mut value, &Value::from("<x>"));
+        (value, count)
+    }
+
+    #[test]
+    fn replace_all_handles_every_segment() {
+        let doc = serde_json::json!({
+            "id": 1,
+            "items": [{ "id": 2, "at": "t1" }, { "id": 3, "at": "t2" }],
+            "meta": { "id": 4 }
+        });
+        let (value, count) = replaced("$.id", doc.clone());
+        assert_eq!((value["id"].clone(), count), (Value::from("<x>"), 1));
+        let (value, count) = replaced("$.items[*].at", doc.clone());
+        assert_eq!(count, 2);
+        assert_eq!(value["items"][1]["at"], "<x>");
+        let (value, count) = replaced("$.items[-1].id", doc.clone());
+        assert_eq!(
+            (value["items"][1]["id"].clone(), count),
+            (Value::from("<x>"), 1)
+        );
+        let (value, count) = replaced("$..id", doc.clone());
+        assert_eq!(count, 4);
+        assert_eq!(value["meta"]["id"], "<x>");
+        let (value, count) = replaced("$.missing", doc.clone());
+        assert_eq!((value, count), (doc, 0));
     }
 }

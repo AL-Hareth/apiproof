@@ -279,7 +279,8 @@ fn parse_captures(value: &Value, loc: &Loc, diags: &mut Vec<Diagnostic>) -> Vec<
     captures
 }
 
-fn is_header_name(name: &str) -> bool {
+/// Whether `name` is a valid HTTP header name (an RFC 9110 token).
+pub(crate) fn is_header_name(name: &str) -> bool {
     let is_header_char = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);
     !name.is_empty() && name.chars().all(is_header_char)
 }

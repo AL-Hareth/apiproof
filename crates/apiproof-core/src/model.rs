@@ -8,7 +8,7 @@
 
 use serde_json::{Map, Value};
 
-use crate::assert::{Assert, error_count, parse_assert, parse_path_at};
+use crate::assert::{Assert, error_count, is_header_name, parse_assert, parse_path_at};
 use crate::diagnostic::{Diagnostic, Loc, codes, did_you_mean, spec};
 use crate::json::type_name;
 use crate::jsonpath::JsonPath;
@@ -52,9 +52,18 @@ pub struct RequestItem {
     pub request: Request,
     pub responses: Vec<SavedResponse>,
     pub x_assert: Option<Assert>,
-    pub x_volatile: Vec<JsonPath>,
+    pub x_volatile: Vec<Volatile>,
     pub path: String,
     pub index: Vec<usize>,
+}
+
+/// One `x-volatile` entry (SPEC §4.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Volatile {
+    /// A JSONPath into the response body.
+    Body(JsonPath),
+    /// `header:<Name>`: a response header, matched case-insensitively.
+    Header(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -509,57 +518,89 @@ fn parse_request_item(
     })
 }
 
-/// `x-volatile`: an array of JSONPaths to ignore when diffing.
-fn parse_volatile(value: &Value, loc: &Loc, diags: &mut Vec<Diagnostic>) -> Vec<JsonPath> {
-    const EXAMPLE: &str = r#"for example "x-volatile": ["$.id", "$.created_at"]"#;
-    let mut paths = Vec::new();
+/// `x-volatile`: an array of body JSONPaths and `header:<Name>` entries
+/// whose recorded values are replaced with `"<volatile>"` (SPEC §4.1).
+fn parse_volatile(value: &Value, loc: &Loc, diags: &mut Vec<Diagnostic>) -> Vec<Volatile> {
     let entries = match value.as_array() {
         Some(entries) => entries,
         None => {
-            let hint = match value {
-                Value::String(text) => format!(
-                    "wrap it in an array: \"x-volatile\": [{}]",
-                    Value::from(text.as_str())
-                ),
-                _ => EXAMPLE.to_string(),
-            };
-            diags.push(
-                Diagnostic::error(
-                    codes::VOLATILE_WRONG_TYPE,
-                    "x-volatile must be an array of JSONPaths",
-                )
-                .at(loc)
-                .expected("an array of JSONPath strings")
-                .found(value)
-                .hint(hint)
-                .spec(spec::VOLATILE),
-            );
-            return paths;
+            diags.push(volatile_not_array_error(value, loc));
+            return Vec::new();
         }
     };
-
+    let mut parsed = Vec::new();
     for (index, entry) in entries.iter().enumerate() {
         let entry_loc = loc.index(index);
-        match entry {
-            Value::String(text) => {
-                if let Some(path) = parse_path_at(text, &entry_loc, diags) {
-                    paths.push(path);
-                }
+        let text = match entry {
+            Value::String(text) => text,
+            other => {
+                diags.push(volatile_entry_type_error(other, &entry_loc));
+                continue;
             }
-            other => diags.push(
-                Diagnostic::error(
-                    codes::VOLATILE_WRONG_TYPE,
-                    "x-volatile entries must be JSONPath strings",
-                )
-                .at(&entry_loc)
-                .expected("a JSONPath string such as \"$.id\"")
-                .found(other)
-                .hint(EXAMPLE)
-                .spec(spec::VOLATILE),
-            ),
+        };
+        if let Some(volatile) = parse_volatile_entry(text, &entry_loc, diags) {
+            parsed.push(volatile);
         }
     }
-    paths
+    parsed
+}
+
+/// One `x-volatile` string: `header:<Name>` or a JSONPath.
+fn parse_volatile_entry(text: &str, loc: &Loc, diags: &mut Vec<Diagnostic>) -> Option<Volatile> {
+    match text.strip_prefix("header:") {
+        Some(name) if is_header_name(name) => Some(Volatile::Header(name.to_string())),
+        Some(name) => {
+            diags.push(volatile_header_error(name, loc));
+            None
+        }
+        None => parse_path_at(text, loc, diags).map(Volatile::Body),
+    }
+}
+
+const VOLATILE_EXAMPLE: &str =
+    r#"for example "x-volatile": ["$.id", "$.created_at", "header:Location"]"#;
+
+fn volatile_not_array_error(value: &Value, loc: &Loc) -> Diagnostic {
+    let hint = match value {
+        Value::String(text) => format!(
+            "wrap it in an array: \"x-volatile\": [{}]",
+            Value::from(text.as_str())
+        ),
+        _ => VOLATILE_EXAMPLE.to_string(),
+    };
+    Diagnostic::error(
+        codes::VOLATILE_WRONG_TYPE,
+        "x-volatile must be an array of JSONPaths",
+    )
+    .at(loc)
+    .expected("an array of JSONPath strings or \"header:<Name>\" strings")
+    .found(value)
+    .hint(hint)
+    .spec(spec::VOLATILE)
+}
+
+fn volatile_entry_type_error(entry: &Value, loc: &Loc) -> Diagnostic {
+    Diagnostic::error(
+        codes::VOLATILE_WRONG_TYPE,
+        "x-volatile entries must be JSONPath strings",
+    )
+    .at(loc)
+    .expected("a JSONPath string such as \"$.id\", or \"header:<Name>\"")
+    .found(entry)
+    .hint(VOLATILE_EXAMPLE)
+    .spec(spec::VOLATILE)
+}
+
+fn volatile_header_error(name: &str, loc: &Loc) -> Diagnostic {
+    Diagnostic::error(
+        codes::VOLATILE_HEADER_INVALID,
+        format!("{name:?} isn't a valid HTTP header name"),
+    )
+    .at(loc)
+    .expected("\"header:<Name>\" with a header name such as Location or ETag")
+    .found_str(&format!("header:{name}"))
+    .hint("name the header after the colon, e.g. \"header:Location\"")
+    .spec(spec::VOLATILE)
 }
 
 // ---------------------------------------------------------------------------
@@ -1454,6 +1495,28 @@ mod tests {
                 json!({ "name": "x", "request": "u", "x-volatile": "$.id" })
             )),
             vec![codes::VOLATILE_WRONG_TYPE]
+        );
+    }
+
+    #[test]
+    fn volatile_header_entries() {
+        let (collection, diags) = parse_collection(&with_item(json!({
+            "name": "x",
+            "request": "u",
+            "x-volatile": ["$.id", "header:Location"]
+        })));
+        assert!(diags.is_empty(), "{diags:?}");
+        let item = collection.unwrap().requests()[0].clone();
+        assert_eq!(item.x_volatile[1], Volatile::Header("Location".to_string()));
+        assert!(matches!(item.x_volatile[0], Volatile::Body(_)));
+        assert_eq!(
+            codes_of(with_item(
+                json!({ "name": "x", "request": "u", "x-volatile": ["header:", "header:a b"] })
+            )),
+            vec![
+                codes::VOLATILE_HEADER_INVALID,
+                codes::VOLATILE_HEADER_INVALID
+            ]
         );
     }
 }

@@ -69,6 +69,35 @@ impl Drop for FixtureServer {
     }
 }
 
+/// A `127.0.0.1` port that refuses connections for as long as this value
+/// lives. The socket is bound, so no other socket (such as a [`spawn`]ed
+/// server in a parallel test) can take the port, but it never listens, so
+/// connecting fails with "connection refused".
+pub struct RefusedPort {
+    // Held only to keep the port reserved.
+    _socket: tokio::net::TcpSocket,
+    addr: SocketAddr,
+}
+
+impl RefusedPort {
+    /// `http://127.0.0.1:<port>`, for a `base_url` that nothing answers.
+    pub fn base_url(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+}
+
+/// Reserves a port that refuses connections; see [`RefusedPort`]. Needs no
+/// tokio runtime.
+pub fn refused_port() -> std::io::Result<RefusedPort> {
+    let socket = tokio::net::TcpSocket::new_v4()?;
+    socket.bind(SocketAddr::from(([127, 0, 0, 1], 0)))?;
+    let addr = socket.local_addr()?;
+    Ok(RefusedPort {
+        _socket: socket,
+        addr,
+    })
+}
+
 /// Starts a server on an ephemeral port of `127.0.0.1`, inside the current
 /// tokio runtime.
 pub async fn spawn() -> std::io::Result<FixtureServer> {

@@ -4,6 +4,7 @@
 
 use std::io::IsTerminal;
 
+use apiproof_core::record::ExampleChange;
 use apiproof_core::report::{ItemFailure, ItemResult, Outcome, RunReport};
 
 use crate::output::{format_diagnostic, plural};
@@ -48,6 +49,15 @@ pub(crate) fn print_run_human(report: &RunReport) {
     }
     println!();
     println!("{}", summary_line(report, &painter));
+    if let Some(line) = recorded_line(report) {
+        println!("{line}");
+    }
+    if let Some(log) = &report.log {
+        println!("{}", painter.paint(DIM, &format!("log: {log}")));
+    }
+    for error in &report.errors {
+        print!("{}", format_diagnostic(error));
+    }
     if !report.warnings.is_empty() {
         println!(
             "{}",
@@ -110,6 +120,7 @@ fn diff_line(line: &str, painter: &Painter) -> String {
 fn summary_line(report: &RunReport, painter: &Painter) -> String {
     let status = match report.exit_code {
         0 => painter.paint(GREEN, "passed"),
+        2 => painter.paint(RED, "error"),
         _ => painter.paint(RED, "failed"),
     };
     format!(
@@ -121,4 +132,23 @@ fn summary_line(report: &RunReport, painter: &Painter) -> String {
         report.duration_ms,
         report.env
     )
+}
+
+/// `recorded: 2 added, 1 updated, 3 unchanged`, when `--record` was used.
+fn recorded_line(report: &RunReport) -> Option<String> {
+    let changes: Vec<ExampleChange> = report
+        .items
+        .iter()
+        .filter_map(|item| item.example)
+        .collect();
+    if changes.is_empty() {
+        return None;
+    }
+    let count = |wanted: ExampleChange| changes.iter().filter(|change| **change == wanted).count();
+    Some(format!(
+        "recorded: {} added, {} updated, {} unchanged",
+        count(ExampleChange::Added),
+        count(ExampleChange::Updated),
+        count(ExampleChange::Unchanged)
+    ))
 }

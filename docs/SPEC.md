@@ -323,50 +323,55 @@ That's all of it. For anything richer, use `body` matchers.
 
 ## 4. `x-volatile` and `x-meta`
 
-Phase 3 implements the behavior; the shapes are fixed here.
+Both keep `run --record` (§14.5) from churning git: re-recording an API that hasn't changed MUST produce no diff.
 
 ### 4.1 `x-volatile`
 
-An array of JSONPaths on a request item. When `run --record` saves a response example, each matched value in the recorded body is replaced with the string `"<volatile>"`, so IDs and timestamps don't churn git on every recording.
+An array on a request item. Each entry is either a JSONPath into the response body, or `"header:<Name>"` for a response header (matched case-insensitively, as in `capture`). When `run --record` saves a response example, each matched body value and each named header's value is replaced with the string `"<volatile>"`, so IDs, timestamps and `Location` URLs don't churn git on every recording.
 
 ```json
 {
   "name": "Create user",
   "request": { "method": "POST", "url": "{{base_url}}/users" },
-  "x-volatile": ["$.id", "$.created_at", "$.items[*].updated_at"],
+  "x-volatile": ["$.id", "$.created_at", "$.items[*].updated_at", "header:Location"],
   "x-assert": { "status": 201 }
 }
 ```
 
+An entry that isn't a string is a `volatile.wrong_type` error; `header:` followed by an invalid header name is `volatile.header_invalid`.
+
 ### 4.2 `x-meta`
 
-Written by `run`, never by hand. On a request item:
+Written by `run --record`, never by hand. It changes only when something real changes, so it holds no durations or run times (those are in the run log, §14.6). On a request item:
 
 ```json
 {
   "x-meta": {
     "last_verified": "2026-12-02T10:15:00Z",
-    "result": "pass",
-    "duration_ms": 42
+    "result": "pass"
   }
 }
 ```
 
-`result` is `"pass"` or `"fail"`. `last_verified` is the UTC time of the most recent passing run, in RFC 3339 format with second precision.
+`result` is `"pass"` or `"fail"`. `last_verified` is a UTC time in RFC 3339 format with second precision. When an item is recorded:
+
+- **Passed:** `result` becomes `"pass"`. `last_verified` is set to the run's time only if it was missing, the item's saved example was added or updated, or `result` was not already `"pass"`. Re-recording an unchanged passing item changes nothing.
+- **Failed after a response:** `result` becomes `"fail"`; `last_verified` keeps the time the item last passed.
+- **Failed without being sent** (for example an unresolved variable after an earlier item failed), **network error, or not run:** `x-meta` is left as it was, because nothing was learned about the API.
 
 On the collection root:
 
 ```json
 {
   "x-meta": {
-    "last_run": "2026-12-02T10:15:03Z",
     "env": "local",
     "passed": 11,
-    "failed": 1,
-    "duration_ms": 873
+    "failed": 1
   }
 }
 ```
+
+`env` is the environment of the latest recording. `passed` and `failed` count the items whose `x-meta.result` is `"pass"` or `"fail"`, across the whole collection, whichever items the latest run selected.
 
 ## 5. `apiproof.json`
 
@@ -399,7 +404,17 @@ Redaction rules that always apply and can't be turned off:
 - The headers `Authorization`, `Cookie`, `Set-Cookie` and `Proxy-Authorization`.
 - The value of every variable loaded from a `*.secrets.json` file, wherever it appears.
 
-Redacted values are replaced with `"<redacted>"`. Redaction runs before anything is written to disk: saved examples, `x-meta`, run logs and reports.
+Redacted values are replaced with `"<redacted>"`. Redaction runs before anything is written to disk or printed: saved examples, `x-meta`, run logs, reports and JUnit files. It has two steps, in this order:
+
+1. **Structural.** The value of every redacted header, and every body value matched by `redaction.body_paths` (in request and response bodies), becomes `"<redacted>"`.
+2. **Masking.** Every known secret string, and every match of `redaction.patterns`, is replaced with `<redacted>` in every string value (object keys are left alone). The known secrets are:
+   - every value from the environment's `*.secrets.json` file (not overridden by `--var`);
+   - the value, at the end of the run, of every variable used inside a redacted request header anywhere in the collection. With `"Authorization": "Bearer {{token}}"`, the captured `token` is masked everywhere, including in the login response that returned it, even when only the login item runs;
+   - the value of every redacted header sent or received during the run, and its credential after a `Bearer`, `Basic` or `Token` scheme.
+
+   Values learned in the last two ways are masked only if they are at least 8 characters long, so a short value doesn't garble unrelated text; they are still redacted wherever they appear as a redacted header.
+
+A `redaction.patterns` entry that doesn't compile is a lint error (`config.pattern_invalid`), because a pattern that can't run would let secrets through.
 
 The safety rules from PLAN.md also apply: DELETE, PUT and PATCH requests to a host that isn't `localhost`, `127.0.0.1` or `[::1]` need interactive confirmation, or `--yes`.
 
@@ -509,7 +524,7 @@ Example: given
 | --- | --- |
 | 0 | Everything ran and every assertion passed |
 | 1 | At least one assertion failed |
-| 2 | Config, usage or lint error. Nothing was sent, or the run stopped before sending |
+| 2 | Config, usage or lint error: nothing was sent, or the run stopped before sending. Also used when the requests ran but the run log or the recorded collection couldn't be written (`file.write`, in the report's `errors`) |
 | 3 | Network error: at least one request couldn't be completed (connection refused, DNS, TLS, timeout) |
 
 When more than one applies, the highest code wins: a run with both failed assertions and a network error exits 3.
@@ -523,7 +538,7 @@ Every JSON file apiproof writes MUST be byte-for-byte reproducible from the same
 - Strings are UTF-8, with non-ASCII characters written as-is, not `\u` escaped. `/` is not escaped.
 - Numbers are written as they were read (`1.10` stays `1.10`, big integers keep every digit). The one exception: exponents are written with a lower-case `e` and an explicit sign (`1E3` becomes `1e+3`).
 - A leading UTF-8 byte order mark is dropped.
-- No timestamps or random values are written, except in `x-meta` and `runs/`.
+- No timestamps or random values are written, except `x-meta.last_verified` (§4.2) and the files in `runs/`.
 
 Postman's own exports use tab indentation, so the first save of an imported export reindents it. After that, loading and saving MUST produce no diff.
 
@@ -536,6 +551,7 @@ The spec version is `MAJOR.MINOR`. Until 1.0, any minor version may change forma
 - **0.1** (2026-12-02): Initial draft (Phase 0).
 - **0.1, Phase 1 amendment** (2026-12-02): Added §13 (lint and diagnostics), the `init` file contents (§1), the stored-tree note and lenient reads (§2.3, §2.4), stricter `x-assert` rules (§3, §3.2), and the number and BOM notes (§11). No file format changed, so the version stays 0.1.
 - **0.1, Phase 2 amendment** (2026-12-03): Added §14 (running: options, preflight, the run report and JUnit output), the run and network diagnostic codes in §13.2, the auth and form-data decisions (§2.2), and regex validation at load time (§3.2). No stored file format changed, so the version stays 0.1.
+- **0.1, Phase 3 amendment** (2026-12-04): Added `run --record` (§14.5) and the run log (§14.6). `x-volatile` accepts `header:<Name>` entries (§4.1). `x-meta` drops `duration_ms` and `last_run`, and changes only on a real change (§4.2). Redaction gained its two-step order and learned secrets (§5). New codes `volatile.header_invalid` and `config.pattern_invalid`; a write failure after a run exits 2 (§10). The version stays 0.1: the formats are still a draft and no released tool wrote the old `x-meta` shape.
 
 ## 13. Lint and diagnostics
 
@@ -608,7 +624,7 @@ Command-line usage errors use the same shape, on stderr in human format, or on s
 | Code | Severity | Raised when |
 | --- | --- | --- |
 | `file.read` | error | A file can't be read |
-| `file.write` | error | A file can't be written |
+| `file.write` | error | A file can't be written, including the run log and the collection saved by `--record` |
 | `file.missing` | error | A project lacks `apiproof.json` or `collection.json` |
 | `project.not_found` | error | `PATH` is not a project directory or file |
 | `json.syntax` | error | The file is not valid JSON |
@@ -640,6 +656,7 @@ Command-line usage errors use the same shape, on stderr in human format, or on s
 | `assert.schema_lite_invalid` | error | `schema_lite` has a missing or invalid `type`, or `required`/`items` misplaced |
 | `assert.regex_invalid` | error | A `regex` pattern doesn't compile (`regex-lite` syntax) |
 | `volatile.wrong_type` | error | `x-volatile` isn't an array of strings |
+| `volatile.header_invalid` | error | An `x-volatile` entry `header:<Name>` doesn't name a valid HTTP header |
 | `jsonpath.missing_root` | error | A JSONPath doesn't start with `$` |
 | `jsonpath.filter_unsupported` | error | A JSONPath uses a filter `[?(...)]` or script `[(...)]` |
 | `jsonpath.slice_unsupported` | error | A JSONPath uses a slice `[a:b]` |
@@ -650,6 +667,7 @@ Command-line usage errors use the same shape, on stderr in human format, or on s
 | `config.field_missing` | error | `apiproof.json` lacks `version` or `name` |
 | `config.unknown_field` | warning | `apiproof.json` has a field this version doesn't know |
 | `config.version_unsupported` | error | `version` is not `MAJOR.MINOR`, or its major version is newer than apiproof's |
+| `config.pattern_invalid` | error | A `redaction.patterns` entry doesn't compile (`regex-lite` syntax) |
 | `env.wrong_type` | error | An environment file field has the wrong type, or a value has no `key` |
 | `env.secret_in_committed_file` | warning | A `"type": "secret"` value has a value in a committed (non-`.secrets.json`) environment file |
 | `env.not_found` | error | `run --env NAME` names an environment with no `environments/NAME.json` |
@@ -697,6 +715,9 @@ New codes are added to this table in the same change that introduces them.
 | `--timeout SECS` | Per-request timeout, covering the whole response; default 30 |
 | `--format human\|json` | Output format; default `human` |
 | `--junit FILE` | Also write a JUnit XML report to `FILE` |
+| `--record` | Save each passing response as a saved example, and update `x-meta`, in `collection.json` (§14.5) |
+
+Every run that gets past preflight writes a run log to the project's `runs/` directory (§14.6). Without `--record`, `run` never changes `collection.json`.
 
 ### 14.1 Before sending
 
@@ -779,6 +800,9 @@ Every value loaded from the environment's `.secrets.json` file is replaced with 
 | `duration_ms`, `exit_code` | Whole run; exit code as in §10 |
 | `warnings` | Lint warnings for the project (never fatal) |
 | `items[].captured` | Names of the variables the item captured (never their values) |
+| `items[].example` | With `--record`, for passing items: `"added"`, `"updated"` or `"unchanged"` (§14.5) |
+| `log` | Path of the run log written for this run (§14.6) |
+| `errors` | Problems after the requests ran, such as a `file.write` for the run log or the collection. Any error makes `exit_code` 2 |
 | `items[].failures[].diff` | Present for `equals` failures on objects and arrays |
 
 The human format prints one line per item (`PASS`, `FAIL`, `ERR` or `SKIP`, method, item path, status, duration), each failure underneath in the §13.1 format, and a summary line:
@@ -793,10 +817,53 @@ FAIL  GET     Get missing user  404  2 ms
         spec: SPEC.md#3-x-assert
 
 failed: 0 passed, 1 failed, 0 network errors, 0 not run in 4 ms (env local)
+log: .apiproof/runs/2026-12-04T10-15-03Z.json
 ```
+
+With `--record`, a `recorded: 2 added, 1 updated, 3 unchanged` line follows the summary. Errors from `errors` are printed after the log line, in the §13.1 format, and the summary starts with `error:`.
 
 Colour is used only when stdout is a terminal and `NO_COLOR` isn't set.
 
 ### 14.4 JUnit
 
 `--junit FILE` writes one `<testsuites>` holding one `<testsuite>` named after the collection, with one `<testcase>` per selected item. `classname` is the item's folder path (the collection name for root items) and `name` is the item's name. A failed item gets one `<failure type="<code>" message="…">` per diagnostic; a network error gets an `<error>`; an item that didn't run gets `<skipped/>`. Times are seconds with three decimals. The file uses `\n` line endings and ends with a newline.
+
+### 14.5 Recording
+
+`run --record` runs as usual, then, for each selected item, in document order:
+
+- **Passed:** its response is saved as an example in the item's `response` list (below), and `x-meta` is updated (§4.2).
+- **Failed after a response:** only `x-meta` is updated.
+- **Failed without being sent, network error, or not run:** nothing changes.
+
+The root `x-meta` is then updated, and `collection.json` is saved (in canonical form, through a temporary file and a rename) only if anything changed. Everything is redacted first (§5).
+
+An example has these keys, in this order:
+
+| Key | Value |
+| --- | --- |
+| `name` | `"<code> <reason>"`, such as `"201 Created"`, or just the code when it has no standard reason phrase |
+| `originalRequest` | A copy of the item's stored `request`, still templated (`{{base_url}}/users`), so a changed port or token doesn't change the example. Masked (§5) |
+| `status` | The reason phrase, such as `"Created"` |
+| `code` | The status code |
+| `header` | `[{key, value}]`: the response headers in the order received, except `Date`, `Content-Length`, `Connection`, `Keep-Alive` and `Transfer-Encoding`. Redacted headers have the value `"<redacted>"`, `x-volatile` headers `"<volatile>"`; other values are masked |
+| `body` | For a JSON body (a `Content-Type` containing `json`, or an object or array with no `Content-Type`): body paths redacted, `x-volatile` paths replaced with `"<volatile>"`, masked, then written as canonical JSON text (2-space indent, no trailing newline). Other UTF-8 bodies are stored masked as-is. A body that isn't UTF-8 has no `body` key |
+| `_postman_previewlanguage` | `json` for JSON bodies; otherwise `html`, `xml` or `text` from the `Content-Type` |
+
+There is at most one recorded example per status code. If the item already has an example with the same `code` (the first one, if several do):
+
+- when its `originalRequest`, `status`, `code`, `header`, `body` and `_postman_previewlanguage` are all the same as the new example's, it is left untouched (`"unchanged"`);
+- otherwise those keys are overwritten in place (`"updated"`). The existing `name`, the key order and any other keys (such as Postman's `id` or `cookie`) are kept.
+
+With no example for that code, the new one is appended (`"added"`), creating the `response` list if needed.
+
+### 14.6 Run log
+
+Every run that gets past preflight writes `runs/<time>.json` in the project directory, with or without `--record`. `<time>` is the run's start in UTC, written `2026-12-04T10-15-03Z` (no colons, so the name is valid on Windows). If that file exists, `-2`, `-3`, … is appended. `init` adds `runs/` to `.gitignore` (§1).
+
+The log is a canonical JSON document: `started` (RFC 3339), then every field of the run report (§14.3). Each item that got a response also has:
+
+- `request`: `method`, `url` and `headers` as sent, and `body` if there was one.
+- `response`: `status`, `headers`, `body` and `duration_ms`.
+
+Headers are `[{key, value}]`. A body is the parsed JSON when it parses, otherwise text, or `"<N bytes, not UTF-8>"`. Everything is redacted (§5): redacted headers and body paths become `"<redacted>"`, and secrets and patterns are masked.

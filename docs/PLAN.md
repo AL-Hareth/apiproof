@@ -124,12 +124,12 @@ Done when: the fixture suite passes against the test server, and failures show e
 
 Goal: passing runs write real responses back into the collection as docs examples.
 
-- [ ] `run --record`: for each passing request, add or replace one saved example per status code (`originalRequest`, `code`, `header`, `body`)
-- [ ] Redaction before anything is written: `Authorization`, `Cookie`, `Set-Cookie`, plus rules from `apiproof.json` (header names, JSONPath body fields, regexes). Secret values are never written to disk
-- [ ] Volatile-field handling: `x-volatile` JSONPaths (IDs, timestamps) are replaced with stable placeholders, so re-recording doesn't churn git
-- [ ] Store `x-meta` per item: last verified time, pass/fail, duration. Store it per collection for the run summary
-- [ ] Write full run logs to `runs/<timestamp>.json` (redacted) for debugging
-- [ ] Deterministic output: stable key order, 2-space indent, trailing newline
+- [x] `run --record`: for each passing request, add or replace one saved example per status code (`originalRequest`, `code`, `header`, `body`)
+- [x] Redaction before anything is written: `Authorization`, `Cookie`, `Set-Cookie`, plus rules from `apiproof.json` (header names, JSONPath body fields, regexes). Secret values are never written to disk
+- [x] Volatile-field handling: `x-volatile` JSONPaths (IDs, timestamps) are replaced with stable placeholders, so re-recording doesn't churn git
+- [x] Store `x-meta` per item: last verified time, pass/fail, duration. Store it per collection for the run summary (durations moved to the run log so `x-meta` only changes on a real change; SPEC §4.2)
+- [x] Write full run logs to `runs/<timestamp>.json` (redacted) for debugging
+- [x] Deterministic output: stable key order, 2-space indent, trailing newline
 
 Done when: recording twice in a row with no API changes produces no git diff, and a grep for the fixture's secret token finds nothing on disk.
 
@@ -232,7 +232,7 @@ Settle these before or during the phase listed.
 - [x] **`x-assert` placement.** Inline on each item. Settled in Phase 1: unknown keys survive Postman-shaped exports unchanged, so no sidecar file is needed
 - [x] **Auth flows.** A setup item that captures the token is enough; there is no built-in auth, and `auth` blocks stay warnings. Settled in Phase 2 (SPEC §2.2)
 - [x] **form-data and file uploads.** Deferred past the MVP; `run` fails such items with `run.body_unsupported`. Settled in Phase 2
-- [ ] **Committing recorded examples.** Commit them by default (shareable docs) or keep them opt-in (smaller diffs)? (Phase 3)
+- [x] **Committing recorded examples.** Committed: examples live in `collection.json`, and recording is opt-in with `run --record`. Volatile values and change-only `x-meta` keep re-recording diff-free. Settled in Phase 3 (SPEC §4, §14.5)
 
 Later, after Phase 8:
 

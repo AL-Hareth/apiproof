@@ -72,7 +72,8 @@
       },
       "x-volatile": [
         "$.id",
-        "$.created_at"
+        "$.created_at",
+        "header:Location"
       ],
       "x-assert": {
         "status": 201,
