@@ -20,6 +20,7 @@ Contents:
 12. [Versioning and changelog](#12-versioning-and-changelog)
 13. [Lint and diagnostics](#13-lint-and-diagnostics)
 14. [Running](#14-running)
+15. [Viewer](#15-viewer)
 
 ---
 
@@ -58,7 +59,7 @@ Contents:
 | `environments/local.secrets.json` | `{"name": "local", "values": []}` |
 | `inventory.json` | `{"version": "0.1", "endpoints": []}` |
 
-`runs/` and `site/` are created by the commands that write to them. In `.gitignore`, only missing entries are appended, and the `# apiproof` header is added only if it isn't already there.
+`runs/` and `site/` are created by the commands that write to them (`run` and `build`, §15). In `.gitignore`, only missing entries are appended, and the `# apiproof` header is added only if it isn't already there.
 
 The test fixtures under `tests/fixtures/<name>/` in the apiproof repo use the same layout, minus the `.apiproof` directory level.
 
@@ -451,6 +452,8 @@ The endpoints that exist in the user's code, as found by an agent and recorded w
 
 Endpoints are kept sorted by `path`, then `method`. For coverage matching, a collection item's path segments that are `:name`, `{name}` or a whole `{{var}}` count as parameters.
 
+The file is optional. Until `apiproof inventory` validates it (Phase 5), the viewer reads it leniently: an entry without a string `method` and `path`, a string `source.file` and an integer `source.line` is skipped with an `inventory.invalid` warning, and so is a file that isn't valid JSON or has no `endpoints` array.
+
 ## 7. Environment files
 
 `environments/<name>.json` uses the Postman environment format, so it can be imported into Postman directly. It's committed and MUST NOT contain secrets.
@@ -552,6 +555,7 @@ The spec version is `MAJOR.MINOR`. Until 1.0, any minor version may change forma
 - **0.1, Phase 1 amendment** (2026-12-02): Added §13 (lint and diagnostics), the `init` file contents (§1), the stored-tree note and lenient reads (§2.3, §2.4), stricter `x-assert` rules (§3, §3.2), and the number and BOM notes (§11). No file format changed, so the version stays 0.1.
 - **0.1, Phase 2 amendment** (2026-12-03): Added §14 (running: options, preflight, the run report and JUnit output), the run and network diagnostic codes in §13.2, the auth and form-data decisions (§2.2), and regex validation at load time (§3.2). No stored file format changed, so the version stays 0.1.
 - **0.1, Phase 3 amendment** (2026-12-04): Added `run --record` (§14.5) and the run log (§14.6). `x-volatile` accepts `header:<Name>` entries (§4.1). `x-meta` drops `duration_ms` and `last_run`, and changes only on a real change (§4.2). Redaction gained its two-step order and learned secrets (§5). New codes `volatile.header_invalid` and `config.pattern_invalid`; a write failure after a run exits 2 (§10). The version stays 0.1: the formats are still a draft and no released tool wrote the old `x-meta` shape.
+- **0.1, Phase 4 amendment** (2026-12-04): Added §15 (the viewer: `serve`, `build` and `site.json`), the lenient `inventory.json` read (§6), and the codes `inventory.invalid`, `serve.bind_failed` and `build.would_overwrite`. No stored file format changed, so the version stays 0.1.
 
 ## 13. Lint and diagnostics
 
@@ -672,6 +676,9 @@ Command-line usage errors use the same shape, on stderr in human format, or on s
 | `env.secret_in_committed_file` | warning | A `"type": "secret"` value has a value in a committed (non-`.secrets.json`) environment file |
 | `env.not_found` | error | `run --env NAME` names an environment with no `environments/NAME.json` |
 | `init.root_not_found` | error | The directory given to `init` doesn't exist |
+| `inventory.invalid` | warning | `inventory.json` isn't valid JSON, has no `endpoints` array, or has an entry missing `method`, `path` or `source`; the entry (or file) is skipped (§6, §15) |
+| `serve.bind_failed` | error | `serve` can't listen on `127.0.0.1:<port>`, usually because the port is taken |
+| `build.would_overwrite` | error | `build`'s output directory holds an `index.html`, `app.js` or `app.css` that an earlier `build` didn't write; nothing is written (§15.2) |
 | `variable.unresolved` | error | A `{{name}}` resolves nowhere (§8). Before the run: exit 2, nothing sent. During the run (e.g. after a failed capture): that item fails and isn't sent |
 | `run.filter_no_match` | error | A `--folder` or `--item` value matches no folder or item |
 | `run.host_not_allowed` | error | A request's host isn't in `allowed_hosts` or `--allow-host` |
@@ -867,3 +874,130 @@ The log is a canonical JSON document: `started` (RFC 3339), then every field of 
 - `response`: `status`, `headers`, `body` and `duration_ms`.
 
 Headers are `[{key, value}]`. A body is the parsed JSON when it parses, otherwise text, or `"<N bytes, not UTF-8>"`. Everything is redacted (§5): redacted headers and body paths become `"<redacted>"`, and secrets and patterns are masked.
+
+## 15. Viewer
+
+The viewer turns a project into a docs site: a sidebar of folders and requests, and one page per request with its description, request, checks, recorded responses and a curl command. It is served live by `apiproof serve` and exported by `apiproof build`. Both read the same document, `site.json` (§15.3), which apiproof builds from the project; the page only renders it.
+
+Neither command reads a `*.secrets.json` file. Environments contribute only their committed values, so a secret shows as `{{password}}` everywhere in the site.
+
+Before building, both commands lint the project (§13) as `lint` does, except that secrets files are skipped. With lint errors they print them as `lint` does and exit 2. Warnings are printed and don't stop them.
+
+### 15.1 `serve`
+
+`apiproof serve [PATH] [--port N] [--format human|json]`. `PATH` is a project directory, as for `run` (§14); default `.apiproof`.
+
+| Option | Meaning |
+| --- | --- |
+| `--port N` | Port to listen on, from 0 to 65535; default 8780. `0` picks a free port |
+| `--format human\|json` | `human` prints `serving <project> at <url> (Ctrl-C to stop)`. `json` prints one line, `{"url", "project", "warnings"}`, before serving |
+
+The server listens on `127.0.0.1` only and answers `GET` and `HEAD`:
+
+| Path | Response |
+| --- | --- |
+| `/`, `/index.html` | The page |
+| `/app.js`, `/app.css` | The page's script and style sheet |
+| `/site.json` | `site.json`, rebuilt from the project files on every request. If the project no longer lints, `{"errors": [diagnostics]}` (status 200), which the page shows as a banner |
+| `/revision` | A short text that changes whenever `apiproof.json`, `collection.json`, `inventory.json`, a committed environment file or the newest run log changes. The page polls it every 1.5 seconds and reloads the data when it changes |
+
+Other paths are 404, other methods 405. A request without a `Host` header gets 400, and one whose `Host` names anything other than `127.0.0.1`, `localhost` or `[::1]` gets 421, so a page on another site can't read the docs by pointing its DNS at 127.0.0.1. A client that doesn't send its request head within 10 seconds gets 408. Every response has `Cache-Control: no-store` and closes the connection. If the port can't be bound, `serve` exits 2 with `serve.bind_failed`. It runs until it is stopped.
+
+### 15.2 `build`
+
+`apiproof build [PATH] [--out DIR] [--format human|json]` writes a static copy of the viewer to `DIR` (default: `site/` in the project, which `init` gitignores, §1):
+
+| File | Contents |
+| --- | --- |
+| `index.html` | The page, with `site.json` inlined in `<script type="application/json" id="site-data">`. Every `<` in the inlined JSON is written `\u003c`, so the data can't end the element early |
+| `app.js`, `app.css` | The page's script and style sheet |
+| `.nojekyll` | Empty; tells GitHub Pages to serve the files as they are |
+
+The site loads no external resources and works when opened from `file://`. The output is deterministic: building twice from the same project writes the same bytes. Files with other names in `DIR` are left alone. If `DIR` already holds an `index.html`, `app.js` or `app.css` and its `index.html` wasn't written by `build` (it lacks `<meta name="generator" content="apiproof">`), `build` writes nothing and reports `build.would_overwrite` for each such file, exit 2. `--format json` prints `{"out", "files", "warnings"}`. A file that can't be written is `file.write`, exit 2.
+
+### 15.3 `site.json`
+
+A canonical JSON document (§11). Fields with no value are omitted unless shown as `null` below.
+
+```json
+{
+  "generator": "apiproof 0.1.0",
+  "project": "Users API",
+  "collection": { "name": "Users API", "description_html": "<p>…</p>\n" },
+  "environments": ["local", "staging"],
+  "default_env": "local",
+  "summary": { "env": "local", "passed": 11, "failed": 1 },
+  "durations_from": "2026-12-04T10-15-03Z.json",
+  "tree": [
+    { "kind": "folder", "name": "Users", "index": "1", "children": [
+      { "kind": "request", "name": "Create user", "index": "1.0", "method": "POST" }
+    ] }
+  ],
+  "items": [
+    {
+      "index": "1.0",
+      "path": "Users/Create user",
+      "name": "Create user",
+      "method": "POST",
+      "url": "{{base_url}}/users",
+      "description_html": "<p>Creates a user.</p>\n",
+      "request": {
+        "headers": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "body": { "language": "json", "text": "{\"email\": \"ada@example.com\"}" }
+      },
+      "examples": [
+        { "name": "201 Created", "code": 201, "status": "Created", "headers": [], "body": "{\n  \"id\": \"<volatile>\"\n}", "language": "json" }
+      ],
+      "checks_html": ["returns <code>201</code>", "<code>$.email</code> equals <code>&quot;ada@example.com&quot;</code>"],
+      "captures_html": ["saves <code>$.id</code> as <code>{{user_id}}</code>"],
+      "meta": { "result": "pass", "last_verified": "2026-12-04T10:15:03Z" },
+      "duration_ms": 12,
+      "source": { "file": "src/routes/users.ts", "line": 18 },
+      "curl": { "": "curl -X POST '{{base_url}}/users' …", "local": "curl -X POST 'http://localhost:8080/users' …" },
+      "search": "post users/create user {{base_url}}/users creates a user."
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `project` | `name` from `apiproof.json` |
+| `collection.description_html` | `info.description` rendered as HTML (below) |
+| `environments` | Committed environment names, sorted |
+| `summary` | The collection root's `x-meta` (§4.2), when there is one. Missing fields are `null` |
+| `durations_from` | The run log (§14.6) that `duration_ms` values come from: the newest file in `runs/`, ordered by its time stamp, then its `-2`, `-3` suffix. A missing or unreadable log just means no durations |
+| `tree` | Folders and requests in document order. `index` is the item's index path through the nested `item` arrays, joined by `.` |
+| `items` | One per request item, in document order |
+| `items[].description_html` | The item's `description`, or else the request's, rendered as HTML |
+| `items[].request` | Enabled headers, and the body as written. `body.language` is the raw body's `options.raw.language` (default `text`), `urlencoded` (enabled fields, one `key=value` per line), or the mode of a body apiproof can't send (`formdata`, `file`, `graphql`, with empty `text`) |
+| `items[].examples` | Saved examples (`response`), sorted by `code` (examples without one last). `language` is `_postman_previewlanguage`; a `json` body that parses is re-indented in canonical form |
+| `items[].checks_html`, `captures_html` | What `x-assert` checks and captures, as plain-language HTML sentences (§15.4) |
+| `items[].meta` | The item's `x-meta` (§4.2), when there is one. Missing fields are `null` |
+| `items[].duration_ms` | The item's duration in the newest run log, if it got a response there |
+| `items[].source` | The `source` of the `inventory.json` endpoint (§6) matching the item: same method, and the URL's path matches segment by segment after the scheme and host (or a leading `{{base_url}}`-style segment) are removed. `:name`, `{name}` and a whole `{{var}}` segment, on either side, match any segment. When several endpoints match, the one with the most equal literal segments wins |
+| `items[].curl` | A curl command per environment (§15.4); the key `""` is the command with nothing filled in |
+| `items[].search` | Lower-case method, path, URL and description, for the search box |
+
+Descriptions are a Markdown subset: `#` headings (rendered from `<h3>` down, since the page has its own title), paragraphs, `-`/`*`/`+` and `1.` lists, fenced code blocks, inline code, `**bold**`, `*emphasis*` (only when the text inside starts and ends with a non-space character, so `2 * 3 * 4` stays plain) and `[text](url)` links (parentheses inside the URL must balance). All text is HTML-escaped, so raw HTML shows as text. A link is made only for `http:`, `https:`, `mailto:`, `#` and relative targets; any other link keeps its text and drops the target.
+
+### 15.4 Checks and curl
+
+Each `x-assert` entry becomes one sentence, in `x-assert` order (status, headers, body, `duration_ms`, `schema_lite`), with values and paths in `<code>`:
+
+| `x-assert` | Sentence |
+| --- | --- |
+| `"status": 201`, `[200, 204]`, `"2xx"` | returns `201`; returns `200` or `204`; returns `2xx` |
+| `"$.email": "ada@example.com"` (or `equals`) | `$.email` equals `"ada@example.com"` |
+| `exists: true`; `exists: false` or `absent` | … is present; … is absent |
+| `type`, `contains`, `regex` | … is a string; … contains `"x"`; … matches `/^usr_/` |
+| `lt`, `lte`, `gt`, `gte` | … is under / at most / more than / at least `5` |
+| `len`, `one_of` | … has length `3` (or at least `1`); … is one of `"a"` or `"b"` |
+| a header matcher | header `Content-Type` contains `"json"` |
+| `duration_ms` | responds in under `500` ms |
+| `schema_lite` | body is an array; each element is an object with keys `id`, `email` |
+| `capture` | saves `$.token` as `{{token}}`; saves header `Location` as `{{loc}}` |
+
+Several operators on one path are joined with "and". Long values are cut at 120 characters with `…`.
+
+A curl command has the method (left out for a `GET` without a body), the URL, one `-H` per enabled header, plus the `Content-Type` that `run` would add (§14.2), and the body: `--data-raw` for a raw body, one `--data-urlencode` per enabled urlencoded field, nothing for bodies apiproof can't send. Every value is single-quoted for a POSIX shell. Variables are filled in from the collection variables and the environment's committed values, except values with `"type": "secret"`, in one pass (§8). Anything else (secrets, captured values, dynamic variables) stays as `{{name}}`.

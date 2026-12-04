@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="generator" content="apiproof">
+<title>API docs</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="topbar">
+  <button id="menu" class="icon-button menu-button" type="button" aria-label="Show endpoints" aria-controls="sidebar" aria-expanded="false">&#9776;</button>
+  <a class="brand" href="#/"><span id="project-name">API docs</span></a>
+  <span id="summary" class="summary"></span>
+  <div class="topbar-actions">
+    <label class="env-picker" title="Fills in variables in curl commands">
+      <span>Environment</span>
+      <select id="env"></select>
+    </label>
+    <button id="theme" class="icon-button" type="button" title="Toggle theme (t)" aria-label="Toggle theme"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
+  </div>
+</header>
+<div id="banner" class="banner" role="alert" hidden></div>
+<div class="layout">
+  <nav id="sidebar" class="sidebar" aria-label="Endpoints">
+    <div class="search">
+      <input id="search" type="search" placeholder="Search" aria-label="Search endpoints" autocomplete="off" spellcheck="false">
+      <kbd class="search-key" aria-hidden="true">/</kbd>
+    </div>
+    <ul id="tree" class="tree"></ul>
+    <p id="no-results" class="no-results" hidden>No endpoints match.</p>
+  </nav>
+  <main id="main" class="main" tabindex="-1">
+    <p class="loading">Loading&hellip;</p>
+  </main>
+</div>
+<!--site-data-->
+<script src="app.js"></script>
+</body>
+</html>

@@ -161,6 +161,91 @@ fn log_file_name(stamp: &str, attempt: usize) -> String {
     }
 }
 
+// ---------------------------------------------------------------------------
+// reading logs back (the viewer's durations, SPEC §15)
+// ---------------------------------------------------------------------------
+
+/// Per-item durations from one run log.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LoggedDurations {
+    /// The log's file name, such as `2026-12-04T10-15-03Z.json`.
+    pub log: String,
+    /// `(item_index, duration_ms)` for each item that got a response.
+    pub items: Vec<(Vec<usize>, u64)>,
+}
+
+impl LoggedDurations {
+    /// The duration logged for the item at `index`, if any.
+    pub fn get(&self, index: &[usize]) -> Option<u64> {
+        let entry = self.items.iter().find(|(logged, _)| logged == index);
+        entry.map(|(_, duration)| *duration)
+    }
+}
+
+/// The newest log in `<project_dir>/runs/`, or `None` when there is none.
+pub fn newest_log(project_dir: &Path) -> Option<PathBuf> {
+    let entries = std::fs::read_dir(project_dir.join("runs")).ok()?;
+    let mut newest: Option<(LogOrder, PathBuf)> = None;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let order = match log_order(&name) {
+            Some(order) => order,
+            None => continue,
+        };
+        let is_newer = match &newest {
+            Some((best, _)) => order > *best,
+            None => true,
+        };
+        if is_newer {
+            newest = Some((order, entry.path()));
+        }
+    }
+    newest.map(|(_, path)| path)
+}
+
+/// Sorts log names by time, then by the `-2`, `-3`, … suffix.
+type LogOrder = (String, usize);
+
+/// The sort key of a log file name, or `None` if it isn't one.
+fn log_order(name: &str) -> Option<LogOrder> {
+    let stem = name.strip_suffix(".json")?;
+    let stamp_end = stem.rfind('Z')? + 1;
+    let (stamp, suffix) = stem.split_at(stamp_end);
+    if suffix.is_empty() {
+        return Some((stamp.to_string(), 1));
+    }
+    let attempt = suffix.strip_prefix('-')?.parse().ok()?;
+    Some((stamp.to_string(), attempt))
+}
+
+/// The item durations in the newest run log. A missing or unreadable log
+/// gives `None`: durations are a nice-to-have, never an error.
+pub fn newest_durations(project_dir: &Path) -> Option<LoggedDurations> {
+    let path = newest_log(project_dir)?;
+    let text = std::fs::read_to_string(&path).ok()?;
+    let log = crate::json::parse(&text).ok()?;
+    let mut durations = LoggedDurations {
+        log: path.file_name()?.to_string_lossy().into_owned(),
+        items: Vec::new(),
+    };
+    for item in log.get("items")?.as_array()? {
+        if let Some(entry) = logged_duration(item) {
+            durations.items.push(entry);
+        }
+    }
+    Some(durations)
+}
+
+/// `(item_index, duration_ms)` from one logged item, if it has both.
+fn logged_duration(item: &Value) -> Option<(Vec<usize>, u64)> {
+    let duration = item.get("duration_ms")?.as_u64()?;
+    let mut index = Vec::new();
+    for position in item.get("item_index")?.as_array()? {
+        index.push(usize::try_from(position.as_u64()?).ok()?);
+    }
+    Some((index, duration))
+}
+
 fn log_write_error(path: &Path, error: &std::io::Error) -> Diagnostic {
     let file = display_path(path);
     Diagnostic::error(
@@ -242,6 +327,36 @@ mod tests {
         assert!(first.ends_with("2026-12-04T10-00-00Z.json"));
         assert!(second.ends_with("2026-12-04T10-00-00Z-2.json"));
         assert_eq!(std::fs::read_to_string(first).unwrap(), "{}\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn log_order_puts_numbered_names_after_the_first() {
+        let first = log_order("2026-12-04T10-00-00Z.json").unwrap();
+        let second = log_order("2026-12-04T10-00-00Z-2.json").unwrap();
+        let tenth = log_order("2026-12-04T10-00-00Z-10.json").unwrap();
+        let later = log_order("2026-12-04T10-00-01Z.json").unwrap();
+        assert!(first < second && second < tenth && tenth < later);
+        assert_eq!(log_order("notes.txt"), None);
+        assert_eq!(log_order("2026-12-04T10-00-00Z-x.json"), None);
+    }
+
+    #[test]
+    fn reads_durations_from_the_newest_log() {
+        let dir = std::env::temp_dir().join(format!("apiproof-durations-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(newest_durations(&dir), None);
+        let old = json!({ "items": [{ "item_index": [0], "duration_ms": 99 }] });
+        let new = json!({ "items": [
+            { "item_index": [0], "duration_ms": 7 },
+            { "item_index": [1, 0] }
+        ] });
+        write_log(&dir, "2026-12-04T10-00-00Z", &old).unwrap();
+        write_log(&dir, "2026-12-04T10-00-00Z", &new).unwrap();
+        let durations = newest_durations(&dir).unwrap();
+        assert_eq!(durations.log, "2026-12-04T10-00-00Z-2.json");
+        assert_eq!(durations.get(&[0]), Some(7));
+        assert_eq!(durations.get(&[1, 0]), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

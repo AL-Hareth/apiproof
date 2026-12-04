@@ -54,7 +54,7 @@ apiproof/
     apiproof-core/        # model, lint, jsonpath, templating, assertions, runner
     apiproof-cli/         # binary: arg parsing and output formatting only
     apiproof-viewer/      # static server + embedded UI assets
-  ui/                     # vanilla HTML/CSS/JS, embedded at compile time
+      ui/                 # vanilla HTML/CSS/JS, embedded at compile time (inside the crate so it can be published)
   skill/apiproof/         # SKILL.md + references/
   plugin/                 # Claude Code plugin bundle (Phase 8)
   tests/fixtures/         # sample collections + a tiny test API server
@@ -137,14 +137,14 @@ Done when: recording twice in a row with no API changes produces no git diff, an
 
 Goal: a clean, readable docs UI. This completes the MVP.
 
-- [ ] `apiproof serve [--port]`: a tokio TcpListener that serves embedded assets and `/collection.json`. It reloads when the file changes (polling is fine)
-- [ ] `apiproof build --out site/`: a static export with the collection inlined, ready for GitHub Pages
-- [ ] Layout: a sidebar tree of folders and requests with method badges, plus search
-- [ ] Endpoint page, top to bottom: name and description (Markdown), method and URL, a request example, then response examples as tabs by status code (200, 400, 401, 404)
-- [ ] Trust signals: a pass/fail badge, "verified 2 days ago", duration, and a source link from `inventory.json`
-- [ ] A "Copy as curl" button with an environment picker; secrets show as `{{token}}`
-- [ ] Assertions shown in plain language: "returns 201; `email` equals the input"
-- [ ] Dark and light themes, keyboard navigation, no external CDN, works offline
+- [x] `apiproof serve [--port]`: a tokio TcpListener that serves embedded assets and `/site.json` (the ready-to-render data built from the collection; SPEC §15). It reloads when the files change (the page polls `/revision`)
+- [x] `apiproof build --out site/`: a static export with the collection inlined, ready for GitHub Pages
+- [x] Layout: a sidebar tree of folders and requests with method badges, plus search
+- [x] Endpoint page, top to bottom: name and description (Markdown), method and URL, a request example, then response examples as tabs by status code (200, 400, 401, 404)
+- [x] Trust signals: a pass/fail badge, "verified 2 days ago", duration (from the newest run log, since Phase 3 moved durations out of `x-meta`), and the source `file:line` from `inventory.json`
+- [x] A "Copy as curl" button with an environment picker; secrets show as `{{token}}`
+- [x] Assertions shown in plain language: "returns 201; `email` equals the input"
+- [x] Dark and light themes, keyboard navigation, no external CDN, works offline
 
 Done when: a fixture collection renders as a site you'd be happy to share, and the static build works when opened from `file://`.
 

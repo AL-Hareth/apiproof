@@ -30,6 +30,7 @@ pub mod runlog;
 pub mod runner;
 pub mod safety;
 pub mod save;
+pub mod site;
 pub mod vars;
 
 pub use diagnostic::{Diagnostic, Severity};

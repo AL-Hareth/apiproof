@@ -125,6 +125,23 @@ impl Scope {
         }
     }
 
+    /// Replaces every `{{name}}` that resolves, and leaves the others as
+    /// written. The viewer uses this so a secret shows as `{{password}}`.
+    pub fn resolve_partial(&self, text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut copied_up_to = 0;
+        for reference in references(text) {
+            out.push_str(&text[copied_up_to..reference.start]);
+            copied_up_to = reference.end;
+            match self.lookup(&reference.name) {
+                Some(value) => out.push_str(value),
+                None => out.push_str(&text[reference.start..reference.end]),
+            }
+        }
+        out.push_str(&text[copied_up_to..]);
+        out
+    }
+
     /// Like [`Scope::get`], but Postman dynamic variables (`$guid`) never
     /// resolve.
     fn lookup(&self, name: &str) -> Option<&str> {
@@ -234,6 +251,17 @@ mod tests {
     fn leaves_non_references_alone() {
         let scope = Scope::default();
         assert_eq!(scope.resolve("{{ not a var }}").unwrap(), "{{ not a var }}");
+    }
+
+    #[test]
+    fn partial_resolution_keeps_unknown_names() {
+        let mut scope = Scope::default();
+        scope.set_environment("base_url", "http://localhost:8787");
+        scope.set_environment("a", "{{b}}");
+        assert_eq!(
+            scope.resolve_partial("{{base_url}}/login?p={{password}}&g={{$guid}}&a={{a}}"),
+            "http://localhost:8787/login?p={{password}}&g={{$guid}}&a={{b}}"
+        );
     }
 
     #[test]

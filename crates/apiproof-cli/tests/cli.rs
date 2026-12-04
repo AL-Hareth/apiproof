@@ -436,3 +436,116 @@ fn run_usage_errors_are_diagnostics() {
     let out = apiproof(&["run", "--bial", "--format", "json"], None);
     assert_eq!(json(&out)["diagnostics"][0]["hint"], "did you mean --bail?");
 }
+
+#[test]
+fn build_writes_the_site_and_reports_json() {
+    let project = copy_project("build", "basic");
+    let out = apiproof(
+        &["build", project.to_str().unwrap(), "--format", "json"],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    let report = json(&out);
+    assert_eq!(
+        report["files"],
+        serde_json::json!(["index.html", "app.js", "app.css", ".nojekyll"])
+    );
+    assert_eq!(report["warnings"], serde_json::json!([]));
+    let index = std::fs::read_to_string(project.join("site/index.html")).unwrap();
+    assert!(index.contains("id=\"site-data\""));
+
+    let custom = project.join("public");
+    let out = apiproof(
+        &[
+            "build",
+            project.to_str().unwrap(),
+            "--out",
+            custom.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(0));
+    assert!(stdout(&out).contains("wrote "), "{}", stdout(&out));
+    assert!(custom.join("app.js").is_file());
+}
+
+#[test]
+fn build_and_serve_stop_on_lint_errors() {
+    let project = copy_project("viewer-invalid", "basic");
+    std::fs::write(project.join("collection.json"), "{").unwrap();
+    for command in ["build", "serve"] {
+        let out = apiproof(
+            &[command, project.to_str().unwrap(), "--format", "json"],
+            None,
+        );
+        assert_eq!(out.status.code(), Some(2), "{command}");
+        assert_eq!(
+            json(&out)["diagnostics"][0]["code"],
+            "json.syntax",
+            "{command}"
+        );
+    }
+    let out = apiproof(&["build", project.to_str().unwrap()], None);
+    assert!(
+        stdout(&out).contains("nothing was built"),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn viewer_usage_errors_are_diagnostics() {
+    for (args, code) in [
+        (vec!["serve", "--port", "70000"], "cli.bad_value"),
+        (vec!["serve", "--prot", "1"], "cli.unknown_option"),
+        (vec!["build", "a", "b"], "cli.unexpected_argument"),
+    ] {
+        let mut args = args.clone();
+        args.extend(["--format", "json"]);
+        let out = apiproof(&args, None);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(json(&out)["diagnostics"][0]["code"], code, "{args:?}");
+    }
+    let help = stdout(&apiproof(&["--help"], None));
+    assert!(help.contains("serve") && help.contains("build"), "{help}");
+}
+
+#[test]
+fn serve_prints_its_url_and_answers() {
+    use std::io::{BufRead, BufReader, Read, Write};
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_apiproof"))
+        .args([
+            "serve",
+            &fixture("basic"),
+            "--port",
+            "0",
+            "--format",
+            "json",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("start apiproof serve");
+    let mut first_line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut first_line)
+        .unwrap();
+    let started: Value = serde_json::from_str(&first_line).unwrap();
+    let url = started["url"].as_str().unwrap().to_string();
+    let addr = url
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_string();
+
+    let mut stream = std::net::TcpStream::connect(&addr).unwrap();
+    write!(stream, "GET /site.json HTTP/1.1\r\nHost: {addr}\r\n\r\n").unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).unwrap();
+    child.kill().unwrap();
+    let _ = child.wait();
+
+    assert!(reply.starts_with("HTTP/1.1 200 OK\r\n"), "{reply}");
+    assert!(reply.contains("\"project\": \"Fixture: basic\""), "{reply}");
+    assert_eq!(started["warnings"], serde_json::json!([]));
+}

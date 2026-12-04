@@ -310,7 +310,7 @@ fn read_json(path: &Path) -> Result<Value, Vec<Diagnostic>> {
     }
 }
 
-fn read_config(path: &Path) -> Result<ProjectConfig, Vec<Diagnostic>> {
+pub(crate) fn read_config(path: &Path) -> Result<ProjectConfig, Vec<Diagnostic>> {
     let (config, diagnostics) = parse_config(&read_json(path)?);
     match config {
         Some(config) => Ok(config),
@@ -338,7 +338,10 @@ fn read_environment(
     Ok((environment, secrets))
 }
 
-fn parse_env_file(path: &Path, is_secrets_file: bool) -> Result<Environment, Vec<Diagnostic>> {
+pub(crate) fn parse_env_file(
+    path: &Path,
+    is_secrets_file: bool,
+) -> Result<Environment, Vec<Diagnostic>> {
     let (environment, diagnostics) = parse_environment(&read_json(path)?, is_secrets_file);
     match environment {
         Some(environment) => Ok(environment),
@@ -372,7 +375,7 @@ fn env_not_found_error(name: &str, env_dir: &Path) -> Diagnostic {
 
 /// Environment names in `env_dir` (files ending in `.json` but not
 /// `.secrets.json`), sorted.
-fn environment_names(env_dir: &Path) -> Vec<String> {
+pub(crate) fn environment_names(env_dir: &Path) -> Vec<String> {
     let entries = match std::fs::read_dir(env_dir) {
         Ok(entries) => entries,
         Err(_) => return Vec::new(),

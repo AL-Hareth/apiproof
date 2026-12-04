@@ -8,6 +8,7 @@ version = "0.0.0"
 dependencies = [
  "apiproof-core",
  "apiproof-fixture-server",
+ "apiproof-viewer",
  "lexopt",
  "serde_json",
  "tokio",
@@ -36,6 +37,12 @@ dependencies = [
 [[package]]
 name = "apiproof-viewer"
 version = "0.0.0"
+dependencies = [
+ "apiproof-core",
+ "serde",
+ "serde_json",
+ "tokio",
+]
 
 [[package]]
 name = "atomic-waker"

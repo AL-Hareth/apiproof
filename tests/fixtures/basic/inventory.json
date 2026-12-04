@@ -1,0 +1,41 @@
+{
+  "version": "0.1",
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/auth/login",
+      "source": {
+        "file": "tests/fixtures/server/src/lib.rs",
+        "line": 347
+      },
+      "framework": "tokio"
+    },
+    {
+      "method": "GET",
+      "path": "/health",
+      "source": {
+        "file": "tests/fixtures/server/src/lib.rs",
+        "line": 346
+      },
+      "framework": "tokio"
+    },
+    {
+      "method": "POST",
+      "path": "/users",
+      "source": {
+        "file": "tests/fixtures/server/src/lib.rs",
+        "line": 356
+      },
+      "framework": "tokio"
+    },
+    {
+      "method": "GET",
+      "path": "/users/{id}",
+      "source": {
+        "file": "tests/fixtures/server/src/lib.rs",
+        "line": 357
+      },
+      "framework": "tokio"
+    }
+  ]
+}

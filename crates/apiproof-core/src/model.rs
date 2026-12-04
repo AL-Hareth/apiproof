@@ -119,6 +119,8 @@ pub struct SavedResponse {
     pub status: Option<String>,
     pub headers: Vec<KeyValue>,
     pub body: Option<String>,
+    /// `_postman_previewlanguage`, such as `json` or `html`.
+    pub language: Option<String>,
 }
 
 impl Collection {
@@ -1101,6 +1103,7 @@ fn parse_saved_response(value: &Value) -> Option<SavedResponse> {
         status: string_field(fields, "status"),
         headers,
         body: string_field(fields, "body"),
+        language: string_field(fields, "_postman_previewlanguage"),
     })
 }
 

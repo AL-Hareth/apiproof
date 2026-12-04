@@ -159,7 +159,7 @@ async fn failing_assertion_points_at_the_matcher() {
     assert_eq!(failure.expected.as_deref(), Some("\"bob@example.com\""));
     assert_eq!(failure.found.as_deref(), Some("\"ada@example.com\""));
     assert!(failure.file.ends_with("collection.json"));
-    assert_eq!((failure.line, failure.column), (Some(89), Some(11)));
+    assert_eq!((failure.line, failure.column), (Some(90), Some(11)));
     // Later items still run, with the capture from the failing item.
     assert_eq!(report.items[3].outcome, Outcome::Passed);
 }

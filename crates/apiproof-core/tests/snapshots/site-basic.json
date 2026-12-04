@@ -1,0 +1,198 @@
+{
+  "generator": "apiproof <version>",
+  "project": "Fixture: basic",
+  "collection": {
+    "name": "Fixture: basic",
+    "description_html": "<p>Login, capture the token, create a user and read it back.</p>\n<p>Every request except <strong>Health</strong> and <strong>Login</strong> needs a <code>Bearer</code> token from <a href=\"#/item/1\">Login</a>.</p>\n"
+  },
+  "environments": [
+    "local"
+  ],
+  "default_env": "local",
+  "tree": [
+    {
+      "kind": "request",
+      "name": "Health",
+      "index": "0",
+      "method": "GET"
+    },
+    {
+      "kind": "request",
+      "name": "Login",
+      "index": "1",
+      "method": "POST"
+    },
+    {
+      "kind": "request",
+      "name": "Create user",
+      "index": "2",
+      "method": "POST"
+    },
+    {
+      "kind": "request",
+      "name": "Get user",
+      "index": "3",
+      "method": "GET"
+    },
+    {
+      "kind": "request",
+      "name": "Get missing user",
+      "index": "4",
+      "method": "GET"
+    }
+  ],
+  "items": [
+    {
+      "index": "0",
+      "path": "Health",
+      "name": "Health",
+      "method": "GET",
+      "url": "{{base_url}}/health",
+      "description_html": "",
+      "request": {
+        "headers": []
+      },
+      "examples": [],
+      "checks_html": [
+        "returns <code>200</code>",
+        "<code>$.status</code> equals <code>&quot;ok&quot;</code>"
+      ],
+      "captures_html": [],
+      "source": {
+        "file": "tests/fixtures/server/src/lib.rs",
+        "line": 346
+      },
+      "curl": {
+        "": "curl '{{base_url}}/health'",
+        "local": "curl 'http://localhost:8787/health'"
+      },
+      "search": "get health {{base_url}}/health "
+    },
+    {
+      "index": "1",
+      "path": "Login",
+      "name": "Login",
+      "method": "POST",
+      "url": "{{base_url}}/auth/login",
+      "description_html": "",
+      "request": {
+        "headers": [],
+        "body": {
+          "language": "json",
+          "text": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}"
+        }
+      },
+      "examples": [],
+      "checks_html": [
+        "returns <code>200</code>",
+        "<code>$.token</code> is a string",
+        "<code>$.token_type</code> equals <code>&quot;Bearer&quot;</code>"
+      ],
+      "captures_html": [
+        "saves <code>$.token</code> as <code>{{token}}</code>"
+      ],
+      "source": {
+        "file": "tests/fixtures/server/src/lib.rs",
+        "line": 347
+      },
+      "curl": {
+        "": "curl -X POST '{{base_url}}/auth/login' \\\n  -H 'Content-Type: application/json' \\\n  --data-raw '{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}'",
+        "local": "curl -X POST 'http://localhost:8787/auth/login' \\\n  -H 'Content-Type: application/json' \\\n  --data-raw '{\n  \"username\": \"ada\",\n  \"password\": \"{{password}}\"\n}'"
+      },
+      "search": "post login {{base_url}}/auth/login "
+    },
+    {
+      "index": "2",
+      "path": "Create user",
+      "name": "Create user",
+      "method": "POST",
+      "url": "{{base_url}}/users",
+      "description_html": "<p>Creates a user and returns it with a generated <code>id</code>.</p>\n<ul>\n<li><code>email</code> must be unique</li>\n<li><code>role</code> defaults to <code>member</code></li>\n</ul>\n",
+      "request": {
+        "headers": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "body": {
+          "language": "json",
+          "text": "{\n  \"name\": \"Ada\",\n  \"email\": \"ada@example.com\"\n}"
+        }
+      },
+      "examples": [],
+      "checks_html": [
+        "returns <code>201</code>",
+        "header <code>Location</code> matches <code>/^/users/usr_[0-9]+$/</code>",
+        "<code>$.id</code> is a string",
+        "<code>$.email</code> equals <code>&quot;ada@example.com&quot;</code>",
+        "<code>$.role</code> equals <code>&quot;member&quot;</code>"
+      ],
+      "captures_html": [
+        "saves <code>$.id</code> as <code>{{user_id}}</code>"
+      ],
+      "source": {
+        "file": "tests/fixtures/server/src/lib.rs",
+        "line": 356
+      },
+      "curl": {
+        "": "curl -X POST '{{base_url}}/users' \\\n  -H 'Authorization: Bearer {{token}}' \\\n  -H 'Content-Type: application/json' \\\n  --data-raw '{\n  \"name\": \"Ada\",\n  \"email\": \"ada@example.com\"\n}'",
+        "local": "curl -X POST 'http://localhost:8787/users' \\\n  -H 'Authorization: Bearer {{token}}' \\\n  -H 'Content-Type: application/json' \\\n  --data-raw '{\n  \"name\": \"Ada\",\n  \"email\": \"ada@example.com\"\n}'"
+      },
+      "search": "post create user {{base_url}}/users creates a user and returns it with a generated `id`.\n\n- `email` must be unique\n- `role` defaults to `member`"
+    },
+    {
+      "index": "3",
+      "path": "Get user",
+      "name": "Get user",
+      "method": "GET",
+      "url": "{{base_url}}/users/{{user_id}}",
+      "description_html": "",
+      "request": {
+        "headers": []
+      },
+      "examples": [],
+      "checks_html": [
+        "returns <code>200</code>",
+        "<code>$.id</code> equals <code>&quot;{{user_id}}&quot;</code>",
+        "<code>$.name</code> equals <code>&quot;Ada&quot;</code>"
+      ],
+      "captures_html": [],
+      "source": {
+        "file": "tests/fixtures/server/src/lib.rs",
+        "line": 357
+      },
+      "curl": {
+        "": "curl '{{base_url}}/users/{{user_id}}'",
+        "local": "curl 'http://localhost:8787/users/{{user_id}}'"
+      },
+      "search": "get get user {{base_url}}/users/{{user_id}} "
+    },
+    {
+      "index": "4",
+      "path": "Get missing user",
+      "name": "Get missing user",
+      "method": "GET",
+      "url": "{{base_url}}/users/usr_missing",
+      "description_html": "",
+      "request": {
+        "headers": []
+      },
+      "examples": [],
+      "checks_html": [
+        "returns <code>404</code>",
+        "<code>$.error</code> equals <code>&quot;not_found&quot;</code>"
+      ],
+      "captures_html": [],
+      "source": {
+        "file": "tests/fixtures/server/src/lib.rs",
+        "line": 357
+      },
+      "curl": {
+        "": "curl '{{base_url}}/users/usr_missing'",
+        "local": "curl 'http://localhost:8787/users/usr_missing'"
+      },
+      "search": "get get missing user {{base_url}}/users/usr_missing "
+    }
+  ]
+}

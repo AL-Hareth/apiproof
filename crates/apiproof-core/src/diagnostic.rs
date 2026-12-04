@@ -284,6 +284,11 @@ pub mod codes {
     // init
     pub const INIT_ROOT_NOT_FOUND: &str = "init.root_not_found";
 
+    // viewer
+    pub const INVENTORY_INVALID: &str = "inventory.invalid";
+    pub const SERVE_BIND_FAILED: &str = "serve.bind_failed";
+    pub const BUILD_WOULD_OVERWRITE: &str = "build.would_overwrite";
+
     // run: before sending
     pub const VARIABLE_UNRESOLVED: &str = "variable.unresolved";
     pub const RUN_FILTER_NO_MATCH: &str = "run.filter_no_match";
@@ -365,6 +370,9 @@ pub mod codes {
         ENV_SECRET_IN_COMMITTED_FILE,
         ENV_NOT_FOUND,
         INIT_ROOT_NOT_FOUND,
+        INVENTORY_INVALID,
+        SERVE_BIND_FAILED,
+        BUILD_WOULD_OVERWRITE,
         VARIABLE_UNRESOLVED,
         RUN_FILTER_NO_MATCH,
         RUN_HOST_NOT_ALLOWED,
@@ -401,6 +409,7 @@ pub mod spec {
     pub const SCHEMA_LITE: &str = "SPEC.md#35-schema_lite";
     pub const VOLATILE: &str = "SPEC.md#41-x-volatile";
     pub const CONFIG: &str = "SPEC.md#5-apiproofjson";
+    pub const INVENTORY: &str = "SPEC.md#6-inventoryjson";
     pub const ENVIRONMENTS: &str = "SPEC.md#7-environment-files";
     pub const VARIABLES: &str = "SPEC.md#8-variables-and-precedence";
     pub const JSONPATH: &str = "SPEC.md#9-jsonpath-subset";
@@ -410,6 +419,7 @@ pub mod spec {
     pub const RECORDING: &str = "SPEC.md#145-recording";
     pub const RUN_LOG: &str = "SPEC.md#146-run-log";
     pub const EXIT_CODES: &str = "SPEC.md#10-exit-codes";
+    pub const VIEWER: &str = "SPEC.md#15-viewer";
 }
 
 #[cfg(test)]

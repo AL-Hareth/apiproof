@@ -53,40 +53,111 @@ pub fn lint_path(path: &Path) -> LintReport {
         Ok(d) => d,
         Err(d) => return LintReport::new(vec![*d]),
     };
+    LintReport::new(lint_dir(&dir, SecretsFiles::Lint).diagnostics)
+}
+
+/// Whether a project lint opens `*.secrets.json` files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SecretsFiles {
+    Lint,
+    Skip,
+}
+
+/// The diagnostics for a project directory, plus the parsed
+/// `collection.json` when it parsed.
+struct DirLint {
+    diagnostics: Vec<Diagnostic>,
+    collection: Option<Value>,
+}
+
+/// Lints `apiproof.json`, `collection.json` and the environment files in
+/// a project directory.
+fn lint_dir(dir: &Path, secrets_files: SecretsFiles) -> DirLint {
     let mut diags = Vec::new();
+    let mut collection = None;
     for (name, kind) in [
         ("apiproof.json", Kind::Config),
         ("collection.json", Kind::Collection),
     ] {
         let file = dir.join(name);
-        if file.is_file() {
-            diags.extend(lint_file(&file, kind).0);
-        } else {
-            diags.push(
-                Diagnostic::error(codes::FILE_MISSING, format!("the project has no {name}"))
-                    .file(display_path(&file))
-                    .expected(format!("{name} in {}", display_path(&dir)))
-                    .hint("run `apiproof init` in the project root to create the missing files")
-                    .spec(spec::LAYOUT),
-            );
+        if !file.is_file() {
+            diags.push(missing_file_error(name, &file, dir));
+            continue;
+        }
+        let (file_diags, value) = lint_file(&file, kind);
+        diags.extend(file_diags);
+        if name == "collection.json" {
+            collection = value;
         }
     }
-    let env_dir = dir.join("environments");
-    if let Ok(entries) = std::fs::read_dir(&env_dir) {
-        let mut files: Vec<PathBuf> = entries
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "json"))
-            .collect();
-        files.sort();
-        for f in files {
-            let secrets = f
-                .file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.ends_with(".secrets.json"));
-            diags.extend(lint_file(&f, Kind::Environment { secrets }).0);
+    for file in environment_files(&dir.join("environments")) {
+        let secrets = is_secrets_file(&file);
+        if secrets && secrets_files == SecretsFiles::Skip {
+            continue;
+        }
+        diags.extend(lint_file(&file, Kind::Environment { secrets }).0);
+    }
+    DirLint {
+        diagnostics: diags,
+        collection,
+    }
+}
+
+/// Every `.json` file in `env_dir`, sorted. None if it doesn't exist.
+fn environment_files(env_dir: &Path) -> Vec<PathBuf> {
+    let entries = match std::fs::read_dir(env_dir) {
+        Ok(entries) => entries,
+        Err(_) => return Vec::new(),
+    };
+    let mut files = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let is_json = path
+            .extension()
+            .is_some_and(|extension| extension == "json");
+        if path.is_file() && is_json {
+            files.push(path);
         }
     }
-    LintReport::new(diags)
+    files.sort();
+    files
+}
+
+/// True for a file named `*.secrets.json`.
+fn is_secrets_file(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    name.ends_with(".secrets.json")
+}
+
+fn missing_file_error(name: &str, file: &Path, dir: &Path) -> Diagnostic {
+    Diagnostic::error(codes::FILE_MISSING, format!("the project has no {name}"))
+        .file(display_path(file))
+        .expected(format!("{name} in {}", display_path(dir)))
+        .hint("run `apiproof init` in the project root to create the missing files")
+        .spec(spec::LAYOUT)
+}
+
+/// Lints a project directory without opening any `*.secrets.json` file,
+/// and returns the collection it parsed, so callers don't parse it twice.
+/// The viewer uses this. On success, `warnings` holds the warnings for
+/// every project file, not only the collection.
+pub fn load_project_without_secrets(dir: &Path) -> Result<LoadedCollection, LintReport> {
+    let lint = lint_dir(dir, SecretsFiles::Skip);
+    let report = LintReport::new(lint.diagnostics);
+    if report.has_errors() {
+        return Err(report);
+    }
+    let value = lint
+        .collection
+        .expect("no errors means the collection parsed");
+    let model = parse_collection(&value)
+        .0
+        .expect("no errors means the model parsed");
+    Ok(LoadedCollection {
+        value,
+        model,
+        warnings: report.diagnostics,
+    })
 }
 
 /// Finds the project directory: `path` itself if it holds `collection.json`

@@ -305,7 +305,7 @@ fn resolve_body(
 
 /// Adds a `Content-Type` for JSON raw bodies and urlencoded bodies when the
 /// request doesn't set one (SPEC §2.1).
-fn with_content_type(
+pub(crate) fn with_content_type(
     mut headers: Vec<(String, String)>,
     body: Option<&Body>,
 ) -> Vec<(String, String)> {
