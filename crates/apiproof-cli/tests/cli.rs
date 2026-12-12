@@ -514,6 +514,91 @@ fn viewer_usage_errors_are_diagnostics() {
 }
 
 #[test]
+fn export_postman_writes_scripts_and_guards_the_collection() {
+    let project = copy_project("export-postman", "basic");
+    let out_file = project.join("postman/collection.json");
+    let out = apiproof(
+        &[
+            "export-postman",
+            project.to_str().unwrap(),
+            "--out",
+            out_file.to_str().unwrap(),
+            "--format",
+            "json",
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    let report = json(&out);
+    assert_eq!(report["items"], 5);
+    assert_eq!(report["scripts"], 5);
+    let written = std::fs::read_to_string(&out_file).unwrap();
+    assert!(written.contains("pm.test("), "{written}");
+    assert!(written.contains("x-assert"));
+    assert!(
+        !written.contains("correct-horse"),
+        "a secret reached the export"
+    );
+
+    let stripped = project.join("stripped.json");
+    let out = apiproof(
+        &[
+            "export-postman",
+            project.to_str().unwrap(),
+            "--out",
+            stripped.to_str().unwrap(),
+            "--strip-extensions",
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(0));
+    assert!(stdout(&out).contains("wrote "), "{}", stdout(&out));
+    let written = std::fs::read_to_string(&stripped).unwrap();
+    assert!(!written.contains("\"x-"), "{written}");
+
+    let collection = project.join("collection.json");
+    let before = std::fs::read_to_string(&collection).unwrap();
+    let out = apiproof(
+        &[
+            "export-postman",
+            project.to_str().unwrap(),
+            "--out",
+            collection.to_str().unwrap(),
+            "--format",
+            "json",
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        json(&out)["diagnostics"][0]["code"],
+        "export.would_overwrite"
+    );
+    assert_eq!(std::fs::read_to_string(&collection).unwrap(), before);
+}
+
+#[test]
+fn export_postman_usage_errors_are_diagnostics() {
+    for (args, code) in [
+        (vec!["export-postman"], "cli.bad_value"),
+        (
+            vec!["export-postman", "--outt", "x.json"],
+            "cli.unknown_option",
+        ),
+        (
+            vec!["export-postman", "a", "b", "--out", "x.json"],
+            "cli.unexpected_argument",
+        ),
+    ] {
+        let mut args = args.clone();
+        args.extend(["--format", "json"]);
+        let out = apiproof(&args, None);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(json(&out)["diagnostics"][0]["code"], code, "{args:?}");
+    }
+}
+
+#[test]
 fn serve_prints_its_url_and_answers() {
     use std::io::{BufRead, BufReader, Read, Write};
 

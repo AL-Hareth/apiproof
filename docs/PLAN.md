@@ -167,11 +167,11 @@ Done when: on each example app, a fresh agent session reaches at least 90% endpo
 
 Goal: teams can still use Postman.
 
-- [ ] `apiproof export-postman --out file.json`: copies the collection and turns each `x-assert` into equivalent `pm.test` scripts (`pm.response.to.have.status`, `pm.expect(json.email).to.eql(…)`, `pm.environment.set` for captures)
-- [ ] Optional: strip the `x-*` fields from the export
-- [ ] Golden tests: snapshot the generated scripts for every matcher type
-- [ ] Manual check: import into Postman and run the collection, and the results match `apiproof run`
-- [ ] Write down in SPEC.md that edits made in Postman aren't imported back in the MVP
+- [x] `apiproof export-postman --out file.json`: copies the collection and turns each `x-assert` into equivalent `pm.test` scripts (`pm.response.to.have.status`, `pm.expect(json.email).to.eql(…)`, `pm.environment.set` for captures)
+- [x] Optional: strip the `x-*` fields from the export (`--strip-extensions`)
+- [x] Golden tests: snapshot the generated scripts for every matcher type (`crates/apiproof-core/tests/postman.rs`)
+- [ ] Manual check: import into Postman and run the collection, and the results match `apiproof run` (checked with Newman 6 against the fixture server: `scripts/newman-check.sh`, 0 failures for basic, folders-vars and matchers, and every deliberately broken check fails; the Postman app itself is still to be tried by hand)
+- [x] Write down in SPEC.md that edits made in Postman aren't imported back in the MVP (§17)
 
 Done when: the fixture export runs green in Postman and Newman.
 

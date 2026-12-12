@@ -27,6 +27,7 @@ pub mod lint;
 pub mod matcher;
 pub mod model;
 pub mod positions;
+pub mod postman;
 pub mod record;
 pub mod redact;
 pub mod report;

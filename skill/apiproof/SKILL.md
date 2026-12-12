@@ -26,6 +26,8 @@ Every command takes the project path as its first argument (default `.apiproof`)
 9. **Check coverage.** `apiproof coverage` until every endpoint is tested and no item is unmatched.
 10. **Build the docs.** `apiproof build` writes a static site to `.apiproof/site/`; `apiproof serve` previews it on `http://127.0.0.1:8780/`.
 
+If the user's team runs tests in Postman or Newman, `apiproof export-postman --out postman/collection.json` writes a copy with each `x-assert` as `pm.test` scripts. It's a one-way copy: keep editing `collection.json`, never the export, and export again after changes.
+
 ## What to test for each endpoint
 
 Write a separate item for each case that applies:

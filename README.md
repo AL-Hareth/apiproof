@@ -198,7 +198,7 @@ Tell the user:
 
 ## Project status
 
-The current release is **v0.1.0**, the first public one. Phases 0 to 5 of the [build plan](docs/PLAN.md) are done, and Phase 8 has started:
+The current release is **v0.1.0**, the first public one. Phases 0 to 6 of the [build plan](docs/PLAN.md) are done, and Phase 8 has started:
 
 | Phase | What | Status |
 | --- | --- | --- |
@@ -208,7 +208,7 @@ The current release is **v0.1.0**, the first public one. Phases 0 to 5 of the [b
 | 3 | Recording (`run --record`), redaction, run logs | Done |
 | 4 | Docs viewer: `serve`, `build` | Done |
 | 5 | Agent skill, `inventory`, `coverage`, `add`, example apps for evals | Done (Spring and Laravel example apps still to come) |
-| 6 | `export-postman`: generate `pm.test` scripts | Planned |
+| 6 | `export-postman`: generate `pm.test` scripts | Done |
 | 7 | `diff` and `check` for drift detection in CI | Planned |
 | 8 | Prebuilt binaries and install scripts | Done |
 | 8 | Homebrew, `cargo install apiproof`, Claude Code plugin | Planned |
@@ -748,6 +748,7 @@ Every command accepts `--format human|json` (default `human`) and `-h, --help`. 
 | `apiproof run [PATH] [OPTIONS]` | Send the requests in order and check the responses |
 | `apiproof serve [PATH] [--port N]` | Serve the docs on `127.0.0.1` (default port 8780; `0` picks a free port) |
 | `apiproof build [PATH] [--out DIR]` | Export the docs as a static site (default: `site/` in the project) |
+| `apiproof export-postman [PATH] --out FILE [--strip-extensions]` | Write a copy of the collection for Postman and Newman, with each `x-assert` turned into `pm.test` scripts |
 
 ### `run` options
 
@@ -846,7 +847,18 @@ apiproof is built to be run by an agent without supervision, so the defaults are
   - saved `response` examples
 - **Kept but not applied** (lint warns): `event` scripts, `auth` blocks, and `formdata`, `file` and `graphql` bodies. Items with those body modes can't be run yet. For auth, use a login item that captures the token, then send it as an `Authorization: Bearer {{token}}` header.
 - **Lossless:** unknown fields keep their position. Loading and saving a real Postman export changes nothing beyond reformatting it to 2-space indentation, which Postman's tab-indented exports get on the first save.
-- **One-way:** the repo is the source of truth. Edits made in Postman aren't imported back. `apiproof export-postman`, which will generate `pm.test` scripts from `x-assert`, is planned for Phase 6.
+- **One-way:** the repo is the source of truth. Edits made in Postman aren't imported back.
+
+### Running your tests in Postman or Newman
+
+`apiproof export-postman --out postman/collection.json` writes a copy of the collection in which every `x-assert` is a set of `pm.test` scripts and every `capture` is a `pm.environment.set`. Redirects are turned off, as in `apiproof run`. Import the file and `.apiproof/environments/local.json` into Postman, or run it with Newman:
+
+```sh
+apiproof export-postman --out postman/collection.json
+newman run postman/collection.json -e .apiproof/environments/local.json --env-var password=...
+```
+
+Secrets files are never exported, so pass secrets with `--env-var` or add them to the Postman environment yourself. `--strip-extensions` drops the `x-*` keys for tools that reject unknown fields. Each test is named like the check in the docs viewer, such as `` `$.email` equals `"ada@example.com"` ``. A few edge cases behave differently in JavaScript (regex flags in the middle of a pattern, integers beyond 2^53); [SPEC.md §17](docs/SPEC.md#17-postman-export) lists them. Export again after editing `x-assert`; don't edit the scripts in Postman.
 
 ---
 
@@ -917,7 +929,7 @@ The code is a Rust workspace:
 
 | Path | What |
 | --- | --- |
-| `crates/apiproof-core` | The library: model, lint, JSONPath, templating, matchers, runner, redaction, recording, coverage, and the viewer's data. No CLI or printing code, so a future MCP server can reuse it |
+| `crates/apiproof-core` | The library: model, lint, JSONPath, templating, matchers, runner, redaction, recording, coverage, the viewer's data and the Postman export. No CLI or printing code, so a future MCP server can reuse it |
 | `crates/apiproof-cli` | The `apiproof` binary: argument parsing and output formatting only |
 | `crates/apiproof-viewer` | `serve` (a small hand-written HTTP server) and `build`, with the vanilla HTML/CSS/JS UI embedded at compile time |
 | `skill/apiproof/` | The agent skill. Its JSON examples and the commands it mentions are checked by the test suite |
@@ -933,6 +945,7 @@ bash scripts/dep-budget.sh                              # dependency budget chec
 cargo run -p apiproof-fixture-server -- --port 8787     # the fixture API, by hand
 cargo run -p apiproof-cli -- run tests/fixtures/basic --var base_url=http://127.0.0.1:8787
 cargo run -p apiproof-cli -- serve tests/fixtures/basic
+scripts/newman-check.sh                                 # Postman export checked in Newman (needs Node)
 ```
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and [DEPENDENCIES.md](DEPENDENCIES.md) before opening a PR. In short:
@@ -949,7 +962,6 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [DEPENDENCIES.md](DEPENDENCIES.md) b
 From [docs/PLAN.md](docs/PLAN.md):
 
 - **Phase 5, remaining:** Spring and Laravel example apps for skill evals.
-- **Phase 6, Postman export:** `apiproof export-postman` turns `x-assert` into `pm.test` scripts, so collections run green in Postman and Newman.
 - **Phase 7, drift detection and CI:**
   - `apiproof diff` compares recorded examples.
   - `apiproof check` runs lint, coverage and run in one command, with thresholds like `--min-coverage 80`.

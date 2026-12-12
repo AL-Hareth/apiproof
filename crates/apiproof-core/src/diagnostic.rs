@@ -303,6 +303,9 @@ pub mod codes {
     pub const SERVE_BIND_FAILED: &str = "serve.bind_failed";
     pub const BUILD_WOULD_OVERWRITE: &str = "build.would_overwrite";
 
+    // export-postman
+    pub const EXPORT_WOULD_OVERWRITE: &str = "export.would_overwrite";
+
     // run: before sending
     pub const VARIABLE_UNRESOLVED: &str = "variable.unresolved";
     pub const RUN_FILTER_NO_MATCH: &str = "run.filter_no_match";
@@ -397,6 +400,7 @@ pub mod codes {
         ADD_FOLDER_IS_REQUEST,
         SERVE_BIND_FAILED,
         BUILD_WOULD_OVERWRITE,
+        EXPORT_WOULD_OVERWRITE,
         VARIABLE_UNRESOLVED,
         RUN_FILTER_NO_MATCH,
         RUN_HOST_NOT_ALLOWED,
@@ -447,6 +451,7 @@ pub mod spec {
     pub const INVENTORY_COMMAND: &str = "SPEC.md#161-inventory";
     pub const COVERAGE: &str = "SPEC.md#162-coverage";
     pub const ADD: &str = "SPEC.md#163-add";
+    pub const EXPORT_POSTMAN: &str = "SPEC.md#17-postman-export";
 }
 
 #[cfg(test)]

@@ -119,7 +119,10 @@ fn find_exchange<'a>(exchanges: &'a [Exchange], index: &[usize]) -> Option<&'a E
 }
 
 /// The item object at an index path through the nested `item` arrays.
-fn item_object_mut<'a>(tree: &'a mut Value, index: &[usize]) -> Option<&'a mut Map<String, Value>> {
+pub(crate) fn item_object_mut<'a>(
+    tree: &'a mut Value,
+    index: &[usize],
+) -> Option<&'a mut Map<String, Value>> {
     let mut current = tree;
     for position in index {
         current = current.get_mut("item")?.get_mut(*position)?;
