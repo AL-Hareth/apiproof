@@ -45,7 +45,7 @@ jobs:
         with:
           node-version: 22
       - name: Build
-        run: cargo build -p apiproof-cli -p apiproof-fixture-server
+        run: cargo build -p apiproof -p apiproof-fixture-server
       - name: apiproof check on the basic fixture
         run: |
           ./target/debug/fixture-server --port 8787 &

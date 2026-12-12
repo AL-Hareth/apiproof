@@ -1,0 +1,53 @@
+# Builds the project's demo docs site with `apiproof build`, from the basic
+# fixture's collection (the fixture server's API, with its recorded
+# examples), and deploys it to GitHub Pages.
+#
+# - Runs on release tags (v*) and by hand from the Actions tab.
+# - The site is always uploaded as an artifact. Deploying needs Pages turned
+#   on (Settings > Pages > Source: GitHub Actions) and the repository
+#   variable DOCS_SITE set to true; until then the deploy job is skipped.
+
+name: Docs site
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-site
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build apiproof
+        run: cargo build --locked -p apiproof
+      - name: apiproof build
+        run: ./target/debug/apiproof build tests/fixtures/basic --out site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: vars.DOCS_SITE == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

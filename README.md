@@ -119,7 +119,7 @@ irm https://raw.githubusercontent.com/AL-Hareth/apiproof/main/install.ps1 | iex
 **Fallback: build from source.** Use this on any other platform, or if the download is blocked. It needs Rust 1.85+ and a C compiler, and takes one to three minutes:
 
 ```bash
-cargo install --git https://github.com/AL-Hareth/apiproof apiproof-cli --locked
+cargo install --git https://github.com/AL-Hareth/apiproof apiproof --locked
 ```
 
 - **If `cargo` is missing, ask the user before installing Rust** from [rustup.rs](https://rustup.rs).
@@ -138,7 +138,7 @@ The skill is three Markdown files in [`skill/apiproof/`](skill/apiproof/). They 
 - the assertion grammar
 - where each framework defines its routes
 
-- **Claude Code:** step 2 already installed it if `~/.claude` exists. If it didn't, rerun step 2 with `APIPROOF_SKILL_DIR=~/.claude/skills/apiproof`.
+- **Claude Code:** step 2 already installed it if `~/.claude` exists. The [Claude Code plugin](#claude-code-plugin) installs it too, with slash commands. If it didn't, rerun step 2 with `APIPROOF_SKILL_DIR=~/.claude/skills/apiproof`.
 - **Other agents that support Agent Skills** (folders with a `SKILL.md`): rerun step 2 with `APIPROOF_SKILL_DIR` set to `<that agent's skills directory>/apiproof`.
 - **Any other agent**, or if the skill doesn't load in the current session: read the three files and follow them directly. You don't have to install anything to use them.
   - https://raw.githubusercontent.com/AL-Hareth/apiproof/main/skill/apiproof/SKILL.md
@@ -198,7 +198,7 @@ Tell the user:
 
 ## Project status
 
-The current release is **v0.1.0**, the first public one. Phases 0 to 7 of the [build plan](docs/PLAN.md) are done, and Phase 8 has started:
+The current release is **v0.1.0**, the first public one. Phases 0 to 7 of the [build plan](docs/PLAN.md) are done, and most of Phase 8:
 
 | Phase | What | Status |
 | --- | --- | --- |
@@ -210,8 +210,9 @@ The current release is **v0.1.0**, the first public one. Phases 0 to 7 of the [b
 | 5 | Agent skill, `inventory`, `coverage`, `add`, example apps for evals | Done (Spring and Laravel example apps still to come) |
 | 6 | `export-postman`: generate `pm.test` scripts | Done |
 | 7 | `diff` and `check` for drift detection in CI | Done |
-| 8 | Prebuilt binaries and install scripts | Done |
-| 8 | Homebrew, `cargo install apiproof`, Claude Code plugin | Planned |
+| 8 | Prebuilt binaries, install scripts, Claude Code plugin | Done |
+| 8 | crates.io package and Homebrew formula | Ready; they go live with the next release |
+| 8 | Docs site on GitHub Pages, demo GIF | Workflow ready; GIF still to come |
 
 The file formats are at spec version **0.1** and may still change before 1.0. Changes are logged in [SPEC.md §12](docs/SPEC.md#12-versioning-and-changelog).
 
@@ -281,10 +282,30 @@ On other platforms, or to run the latest `main`, you need:
   - the Visual Studio Build Tools on Windows
 
 ```bash
-cargo install --git https://github.com/AL-Hareth/apiproof apiproof-cli --locked
+cargo install --git https://github.com/AL-Hareth/apiproof apiproof --locked
 ```
 
-The package is `apiproof-cli`; the binary is `apiproof`. To uninstall: `cargo uninstall apiproof-cli`.
+The package and the binary are both `apiproof`. To uninstall: `cargo uninstall apiproof`. (Earlier source installs named the package `apiproof-cli`; if `cargo install` reports a conflicting binary, run `cargo uninstall apiproof-cli` first.)
+
+### Claude Code plugin
+
+The plugin bundles the skill with three slash commands: `/api-discover` (find the routes and record them), `/api-test` (write, run and record tests for the untested endpoints) and `/api-docs` (build or serve the docs site). In Claude Code:
+
+```text
+/plugin marketplace add AL-Hareth/apiproof
+/plugin install apiproof@apiproof
+```
+
+The plugin doesn't include the `apiproof` binary. Its commands check for it first and ask before installing it.
+
+### Homebrew and crates.io
+
+From the next release on:
+
+- each release attaches a Homebrew formula, `apiproof.rb`, for the macOS and Linux binaries. Once it's in a tap, `brew install AL-Hareth/apiproof/apiproof` installs it.
+- the CLI is published to crates.io as `apiproof`, so `cargo install apiproof --locked` builds it from there.
+
+Until then, use the install script or build from source.
 
 ### Install the skill by hand
 
@@ -915,6 +936,7 @@ The code is a Rust workspace:
 | `crates/apiproof-cli` | The `apiproof` binary: argument parsing and output formatting only |
 | `crates/apiproof-viewer` | `serve` (a small hand-written HTTP server) and `build`, with the vanilla HTML/CSS/JS UI embedded at compile time |
 | `skill/apiproof/` | The agent skill. Its JSON examples and the commands it mentions are checked by the test suite |
+| `plugin/` | The Claude Code plugin: the slash commands and a copy of the skill, which a test keeps identical to `skill/apiproof/` (after editing the skill, run `cp -r skill/apiproof plugin/skills/`). `.claude-plugin/marketplace.json` lists it |
 | `examples/` | The same notes API in Express and FastAPI, with answer keys, for scoring agents (see [examples/README.md](examples/README.md)), and a GitHub Actions workflow in `ci/` |
 | `tests/fixtures/` | Sample projects and a tiny test HTTP server; integration tests never touch the network |
 | `docs/` | [PLAN.md](docs/PLAN.md) (phases) and [SPEC.md](docs/SPEC.md), the contract for every file format |
@@ -925,10 +947,12 @@ cargo test --workspace
 cargo test -p apiproof-fixture-server user_lifecycle    # a single test
 bash scripts/dep-budget.sh                              # dependency budget check
 cargo run -p apiproof-fixture-server -- --port 8787     # the fixture API, by hand
-cargo run -p apiproof-cli -- run tests/fixtures/basic --var base_url=http://127.0.0.1:8787
-cargo run -p apiproof-cli -- serve tests/fixtures/basic
+cargo run -p apiproof -- run tests/fixtures/basic --var base_url=http://127.0.0.1:8787
+cargo run -p apiproof -- serve tests/fixtures/basic
 scripts/newman-check.sh                                 # Postman export checked in Newman (needs Node)
 ```
+
+Releases, crates.io, the Homebrew formula and the docs site are covered in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and [DEPENDENCIES.md](DEPENDENCIES.md) before opening a PR. In short:
 
@@ -944,9 +968,9 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [DEPENDENCIES.md](DEPENDENCIES.md) b
 From [docs/PLAN.md](docs/PLAN.md):
 
 - **Phase 5, remaining:** Spring and Laravel example apps for skill evals.
-- **Phase 8, distribution** (prebuilt binaries and install scripts are done):
-  - `cargo install apiproof` and a Homebrew tap.
-  - A Claude Code plugin bundling the skill with `/api-discover`, `/api-test` and `/api-docs`.
+- **Phase 8, remaining:**
+  - Publishing to crates.io, the Homebrew tap and the Pages site, with the next release.
+  - A demo GIF in this README.
 - **Later:**
   - An MCP server on top of `apiproof-core`.
   - A compact text syntax.

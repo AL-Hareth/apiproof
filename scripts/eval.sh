@@ -35,7 +35,7 @@ command -v python3 >/dev/null || { echo "error: python3 is required" >&2; exit 2
 apiproof="${APIPROOF:-$repo/target/release/apiproof}"
 if [ ! -x "$apiproof" ]; then
     echo "building apiproof (release)..." >&2
-    cargo build --release -q -p apiproof-cli --manifest-path "$repo/Cargo.toml"
+    cargo build --release -q -p apiproof --manifest-path "$repo/Cargo.toml"
 fi
 
 work="$(mktemp -d)"

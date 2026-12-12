@@ -12,10 +12,14 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/AL-Hareth/apiproof"
+homepage = "https://github.com/AL-Hareth/apiproof"
+keywords = ["api", "testing", "postman", "documentation", "cli"]
+categories = ["command-line-utilities", "development-tools::testing", "web-programming::http-client"]
 
 [workspace.dependencies]
-apiproof-core = { path = "crates/apiproof-core" }
-apiproof-viewer = { path = "crates/apiproof-viewer" }
+apiproof-core = { path = "crates/apiproof-core", version = "0.1.0" }
+apiproof-viewer = { path = "crates/apiproof-viewer", version = "0.1.0" }
 tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "macros", "sync", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }

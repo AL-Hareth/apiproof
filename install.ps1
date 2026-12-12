@@ -36,7 +36,7 @@ function Get-Target {
     switch ($arch) {
         'X64'   { return 'x86_64-pc-windows-msvc' }
         'Arm64' { return 'aarch64-pc-windows-msvc' }
-        default { Fail "unsupported CPU architecture '$arch'. Build from source instead: cargo install --git https://github.com/$Repo apiproof-cli --locked" }
+        default { Fail "unsupported CPU architecture '$arch'. Build from source instead: cargo install --git https://github.com/$Repo apiproof --locked" }
     }
 }
 

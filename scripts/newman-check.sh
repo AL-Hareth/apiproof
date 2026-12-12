@@ -17,7 +17,7 @@ if (( ${#fixtures[@]} == 0 )); then
   fixtures=(basic folders-vars matchers)
 fi
 
-cargo build --quiet -p apiproof-cli -p apiproof-fixture-server
+cargo build --quiet -p apiproof -p apiproof-fixture-server
 out=$(mktemp -d)
 server_pid=""
 stop_server() {

@@ -1077,30 +1077,48 @@ fn add_scaffolds_an_item_that_lints_and_needs_its_variables() {
     assert_eq!(json(&bad)["diagnostics"][0]["code"], "cli.bad_value");
 }
 
+/// The repository root.
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The skill's files, and the plugin's slash commands, relative to the root.
+const AGENT_DOCS: &[&str] = &[
+    "skill/apiproof/SKILL.md",
+    "skill/apiproof/references/x-assert.md",
+    "skill/apiproof/references/discovery.md",
+    "plugin/commands/api-discover.md",
+    "plugin/commands/api-test.md",
+    "plugin/commands/api-docs.md",
+];
+
+/// Adds each `` `apiproof <command>` `` mentioned in a text to `commands`.
+fn collect_commands(text: &str, commands: &mut Vec<Vec<String>>) {
+    for mention in text.split("`apiproof ").skip(1) {
+        let words: Vec<&str> = mention.split([' ', '`']).take(2).collect();
+        let mut command = vec![words[0].to_string()];
+        if words[0] == "inventory" {
+            command.push(words[1].to_string());
+        }
+        if !commands.contains(&command) {
+            commands.push(command);
+        }
+    }
+}
+
 #[test]
 fn every_command_in_the_skill_exists() {
-    let skill_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skill/apiproof");
     let mut commands = Vec::new();
-    for file in [
-        "SKILL.md",
-        "references/x-assert.md",
-        "references/discovery.md",
-    ] {
-        let text = std::fs::read_to_string(skill_dir.join(file)).unwrap();
-        for mention in text.split("`apiproof ").skip(1) {
-            let words: Vec<&str> = mention.split([' ', '`']).take(2).collect();
-            let mut command = vec![words[0].to_string()];
-            if words[0] == "inventory" {
-                command.push(words[1].to_string());
-            }
-            if !commands.contains(&command) {
-                commands.push(command);
-            }
-        }
+    for file in AGENT_DOCS {
+        let text = std::fs::read_to_string(repo_root().join(file)).unwrap();
+        collect_commands(&text, &mut commands);
     }
     assert!(commands.len() >= 8, "{commands:?}");
     for command in commands {
         let mut args: Vec<&str> = command.iter().map(String::as_str).collect();
+        if args[0] == "--version" {
+            continue;
+        }
         args.push("--help");
         let out = apiproof(&args, None);
         assert_eq!(
@@ -1108,6 +1126,46 @@ fn every_command_in_the_skill_exists() {
             Some(0),
             "`apiproof {}` isn't a command",
             command.join(" ")
+        );
+    }
+}
+
+// Phase 8: the Claude Code plugin
+
+#[test]
+fn the_plugin_bundles_the_current_skill() {
+    for file in [
+        "SKILL.md",
+        "references/x-assert.md",
+        "references/discovery.md",
+    ] {
+        let skill = std::fs::read_to_string(repo_root().join("skill/apiproof").join(file)).unwrap();
+        let bundled = repo_root().join("plugin/skills/apiproof").join(file);
+        let bundled = std::fs::read_to_string(bundled).unwrap();
+        assert!(
+            skill == bundled,
+            "plugin/skills/apiproof/{file} differs from skill/apiproof/{file}: run `cp -r skill/apiproof plugin/skills/`"
+        );
+    }
+}
+
+#[test]
+fn the_plugin_manifests_match_the_release() {
+    let read = |file: &str| -> Value {
+        serde_json::from_str(&std::fs::read_to_string(repo_root().join(file)).unwrap()).unwrap()
+    };
+    let plugin = read("plugin/.claude-plugin/plugin.json");
+    assert_eq!(plugin["name"], "apiproof");
+    assert_eq!(plugin["version"], env!("CARGO_PKG_VERSION"));
+    let marketplace = read(".claude-plugin/marketplace.json");
+    assert_eq!(marketplace["plugins"][0]["name"], "apiproof");
+    assert_eq!(marketplace["plugins"][0]["source"], "./plugin");
+    for name in ["api-discover", "api-test", "api-docs"] {
+        let file = repo_root().join(format!("plugin/commands/{name}.md"));
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(
+            text.starts_with("---\ndescription: "),
+            "{name}.md: no description"
         );
     }
 }

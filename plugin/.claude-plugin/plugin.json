@@ -1,0 +1,12 @@
+{
+  "name": "apiproof",
+  "version": "0.1.0",
+  "description": "API tests and docs that live in your repo: discover the routes, write and run tests, record real responses and build a docs site with the apiproof CLI",
+  "author": {
+    "name": "AL-Hareth"
+  },
+  "homepage": "https://github.com/AL-Hareth/apiproof",
+  "repository": "https://github.com/AL-Hareth/apiproof",
+  "license": "MIT OR Apache-2.0",
+  "keywords": ["api", "testing", "postman", "documentation"]
+}
