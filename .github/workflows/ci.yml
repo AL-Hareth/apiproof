@@ -31,3 +31,27 @@ jobs:
       - name: Dependency budget
         shell: bash
         run: bash scripts/dep-budget.sh
+
+  # apiproof on its own fixtures: the CI gate (`check`) and the Postman
+  # export in Newman, both against the fixture server.
+  dogfood:
+    name: check and Newman
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build
+        run: cargo build -p apiproof-cli -p apiproof-fixture-server
+      - name: apiproof check on the basic fixture
+        run: |
+          ./target/debug/fixture-server --port 8787 &
+          server=$!
+          for _ in $(seq 50); do curl -fsS http://127.0.0.1:8787/health && break; sleep 0.1; done
+          ./target/debug/apiproof check tests/fixtures/basic --min-coverage 100 --junit target/check-junit.xml
+          kill "$server"
+      - name: Postman export in Newman
+        run: bash scripts/newman-check.sh

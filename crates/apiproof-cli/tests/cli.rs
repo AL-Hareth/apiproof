@@ -47,6 +47,10 @@ fn copy_project(name: &str, fixture_name: &str) -> PathBuf {
         )
         .unwrap();
     }
+    let inventory = Path::new(&fixture(fixture_name)).join("inventory.json");
+    if inventory.is_file() {
+        std::fs::copy(inventory, project.join("inventory.json")).unwrap();
+    }
     project
 }
 
@@ -596,6 +600,169 @@ fn export_postman_usage_errors_are_diagnostics() {
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert_eq!(json(&out)["diagnostics"][0]["code"], code, "{args:?}");
     }
+}
+
+/// Adds an endpoint that no item tests to a project's inventory.
+fn add_untested_endpoint(project: &Path) {
+    let out = apiproof(
+        &[
+            "inventory",
+            "add",
+            project.to_str().unwrap(),
+            "--method",
+            "GET",
+            "--path",
+            "/slow",
+            "--source",
+            "tests/fixtures/server/src/lib.rs:360",
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+}
+
+#[test]
+fn check_fails_when_an_endpoint_has_no_test() {
+    let base_url = format!("base_url={}", fixture_server());
+    let project = copy_project("check-untested", "basic");
+    let out = apiproof(
+        &[
+            "check",
+            project.to_str().unwrap(),
+            "--var",
+            &base_url,
+            "--min-coverage",
+            "100",
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    assert!(stdout(&out).contains("check: passed"), "{}", stdout(&out));
+
+    add_untested_endpoint(&project);
+    let junit = project.join("junit.xml");
+    let out = apiproof(
+        &[
+            "check",
+            project.to_str().unwrap(),
+            "--var",
+            &base_url,
+            "--min-coverage",
+            "100",
+            "--junit",
+            junit.to_str().unwrap(),
+        ],
+        None,
+    );
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("error[coverage.below_minimum]"), "{text}");
+    assert!(
+        text.contains("error[coverage.untested]: GET /slow has no test"),
+        "{text}"
+    );
+    assert!(
+        text.contains("--> tests/fixtures/server/src/lib.rs:360:1"),
+        "{text}"
+    );
+    assert!(text.contains("apiproof add"), "{text}");
+    assert!(
+        text.contains("check: failed (coverage below the minimum)"),
+        "{text}"
+    );
+    let xml = std::fs::read_to_string(&junit).unwrap();
+    assert!(xml.contains("<testsuite name=\"coverage\""), "{xml}");
+    assert!(xml.contains("type=\"coverage.untested\""), "{xml}");
+
+    let out = apiproof(
+        &[
+            "check",
+            project.to_str().unwrap(),
+            "--var",
+            &base_url,
+            "--min-coverage",
+            "80",
+            "--format",
+            "json",
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    let report = json(&out);
+    assert_eq!(report["coverage"]["percent"], 80);
+    assert_eq!(report["coverage"]["minimum"], 80);
+    assert_eq!(report["run"]["passed"], 5);
+}
+
+#[test]
+fn check_usage_and_lint_errors_exit_2() {
+    for (args, code) in [
+        (vec!["check", "--min-coverage", "101"], "cli.bad_value"),
+        (vec!["check", "--min-coverag", "1"], "cli.unknown_option"),
+        (vec!["check", "a", "b"], "cli.unexpected_argument"),
+    ] {
+        let mut args = args.clone();
+        args.extend(["--format", "json"]);
+        let out = apiproof(&args, None);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(json(&out)["diagnostics"][0]["code"], code, "{args:?}");
+    }
+    let project = copy_project("check-invalid", "basic");
+    std::fs::write(project.join("collection.json"), "{").unwrap();
+    let out = apiproof(&["check", project.to_str().unwrap()], None);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        stdout(&out).contains("nothing was sent"),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn diff_reports_drift_from_the_recorded_examples() {
+    let base_url = format!("base_url={}", fixture_server());
+    let project = copy_project("diff", "basic");
+    let out = apiproof(
+        &["diff", project.to_str().unwrap(), "--format", "json"],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(2), "{}", stdout(&out));
+    assert_eq!(json(&out)["diagnostics"][0]["code"], "diff.no_run_log");
+
+    let project_arg = project.to_str().unwrap();
+    let out = apiproof(&["run", project_arg, "--var", &base_url, "--record"], None);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    let out = apiproof(&["diff", project_arg], None);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    assert!(
+        stdout(&out).contains("no drift: 5 items"),
+        "{}",
+        stdout(&out)
+    );
+
+    // Pretend the docs were recorded when /health returned another shape.
+    let collection_file = project.join("collection.json");
+    let text = std::fs::read_to_string(&collection_file).unwrap();
+    let changed = text.replacen(
+        r#""body": "{\n  \"status\": \"ok\"\n}""#,
+        r#""body": "{\n  \"status\": \"ok\",\n  \"uptime\": 1\n}""#,
+        1,
+    );
+    assert_ne!(changed, text, "the recorded /health example wasn't found");
+    std::fs::write(&collection_file, changed).unwrap();
+    let out = apiproof(&["diff", project_arg, "--format", "json"], None);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    let report = json(&out);
+    assert_eq!(report["drift"][0]["code"], "drift.field_removed");
+    assert_eq!(report["drift"][0]["item_path"], "Health");
+
+    let out = apiproof(&["check", project_arg, "--var", &base_url, "--drift"], None);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(
+        stdout(&out).contains("docs drifted (1 difference)"),
+        "{}",
+        stdout(&out)
+    );
 }
 
 #[test]

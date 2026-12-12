@@ -186,8 +186,31 @@ fn mask_diagnostic(diagnostic: &mut Diagnostic, redactor: &Redactor) {
 /// network errors an `<error>`, and items not run a `<skipped/>`. Output
 /// ends with a newline and uses `\n` line endings.
 pub fn to_junit(report: &RunReport) -> String {
+    to_junit_with(report, &[])
+}
+
+/// An extra JUnit `<testsuite>` after the collection's, such as `check`'s
+/// coverage and drift results.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JunitSuite {
+    pub name: String,
+    pub cases: Vec<JunitCase>,
+}
+
+/// One `<testcase>` of a [`JunitSuite`]; it fails with one `<failure>` per
+/// diagnostic.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JunitCase {
+    pub classname: String,
+    pub name: String,
+    pub failures: Vec<Diagnostic>,
+}
+
+/// [`to_junit`], followed by the `extra` suites. The `<testsuites>` totals
+/// count every suite.
+pub fn to_junit_with(report: &RunReport, extra: &[JunitSuite]) -> String {
     let mut xml = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-    let counts = format!(
+    let suite_counts = format!(
         "tests=\"{}\" failures=\"{}\" errors=\"{}\" skipped=\"{}\" time=\"{}\"",
         report.items.len(),
         report.failed,
@@ -195,16 +218,77 @@ pub fn to_junit(report: &RunReport) -> String {
         report.not_run,
         seconds(report.duration_ms)
     );
-    xml.push_str(&format!("<testsuites name=\"apiproof\" {counts}>\n"));
+    let extra_cases: usize = extra.iter().map(|suite| suite.cases.len()).sum();
+    let extra_failures: usize = extra.iter().map(failed_cases).sum();
+    let total_counts = format!(
+        "tests=\"{}\" failures=\"{}\" errors=\"{}\" skipped=\"{}\" time=\"{}\"",
+        report.items.len() + extra_cases,
+        report.failed + extra_failures,
+        report.network_errors,
+        report.not_run,
+        seconds(report.duration_ms)
+    );
+    xml.push_str(&format!("<testsuites name=\"apiproof\" {total_counts}>\n"));
     xml.push_str(&format!(
-        "  <testsuite name=\"{}\" {counts}>\n",
+        "  <testsuite name=\"{}\" {suite_counts}>\n",
         escape(&report.collection)
     ));
     for item in &report.items {
         push_testcase(&mut xml, item, &report.collection);
     }
-    xml.push_str("  </testsuite>\n</testsuites>\n");
+    xml.push_str("  </testsuite>\n");
+    for suite in extra {
+        push_extra_suite(&mut xml, suite);
+    }
+    xml.push_str("</testsuites>\n");
     xml
+}
+
+fn failed_cases(suite: &JunitSuite) -> usize {
+    suite
+        .cases
+        .iter()
+        .filter(|case| !case.failures.is_empty())
+        .count()
+}
+
+fn push_extra_suite(xml: &mut String, suite: &JunitSuite) {
+    xml.push_str(&format!(
+        "  <testsuite name=\"{}\" tests=\"{}\" failures=\"{}\" errors=\"0\" skipped=\"0\" time=\"0.000\">\n",
+        escape(&suite.name),
+        suite.cases.len(),
+        failed_cases(suite)
+    ));
+    for case in &suite.cases {
+        push_extra_case(xml, case);
+    }
+    xml.push_str("  </testsuite>\n");
+}
+
+fn push_extra_case(xml: &mut String, case: &JunitCase) {
+    let open = format!(
+        "    <testcase classname=\"{}\" name=\"{}\" time=\"0.000\"",
+        escape(&case.classname),
+        escape(&case.name)
+    );
+    if case.failures.is_empty() {
+        xml.push_str(&format!("{open}/>\n"));
+        return;
+    }
+    xml.push_str(&format!("{open}>\n"));
+    for diagnostic in &case.failures {
+        let failure = ItemFailure {
+            diagnostic: diagnostic.clone(),
+            diff: Vec::new(),
+        };
+        xml.push_str(&format!(
+            "      <failure type=\"{}\" message=\"{}\">{}</failure>\n",
+            diagnostic.code,
+            escape(&diagnostic.message),
+            escape(&failure_details(&failure))
+        ));
+    }
+    xml.push_str("    </testcase>\n");
 }
 
 fn push_testcase(xml: &mut String, item: &ItemResult, collection: &str) {

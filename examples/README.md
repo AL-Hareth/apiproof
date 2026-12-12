@@ -9,6 +9,8 @@ The same small notes API, written in different frameworks, for checking that an 
 
 Spring and Laravel versions are still to come.
 
+`ci/` isn't an app: it holds a GitHub Actions workflow to copy into a project that uses apiproof (see the README's "Using apiproof in CI").
+
 ## The API
 
 Eight endpoints, all under `/api`, kept in memory (a restart clears them):

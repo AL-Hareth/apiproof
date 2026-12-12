@@ -179,10 +179,10 @@ Done when: the fixture export runs green in Postman and Newman.
 
 Goal: the docs can't go stale without someone noticing.
 
-- [ ] `apiproof diff`: compares the last two recorded examples per item and reports added, removed or changed fields and status codes
-- [ ] `apiproof check`: lint + coverage + run in one command for CI, with configurable thresholds (`--min-coverage 80`)
-- [ ] A GitHub Actions example: start the app, run `apiproof check --junit`, and upload `site/` as an artifact or Pages deploy
-- [ ] Skill update: after changing route code, the agent runs `coverage` and updates items
+- [x] `apiproof diff`: compares the last two recorded examples per item and reports added, removed or changed fields and status codes (compares the newest run log with the recorded examples; shape only, see SPEC §18.1)
+- [x] `apiproof check`: lint + coverage + run in one command for CI, with configurable thresholds (`--min-coverage 80`, plus `--drift`)
+- [x] A GitHub Actions example: start the app, run `apiproof check --junit`, and upload `site/` as an artifact or Pages deploy (`examples/ci/github-actions.yml`)
+- [x] Skill update: after changing route code, the agent runs `coverage` and updates items
 
 Done when: a PR that adds an endpoint without a test fails CI with a clear message.
 

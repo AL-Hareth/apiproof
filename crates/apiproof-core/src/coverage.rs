@@ -7,7 +7,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::assert::StatusSpec;
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::{Diagnostic, codes, spec};
 use crate::endpoints::missing_inventory_error;
 use crate::inventory::{Endpoint, Source, match_endpoint};
 use crate::lint::{
@@ -131,6 +131,54 @@ pub fn coverage(
         untested,
         unmatched_items,
     }
+}
+
+/// What `check --min-coverage` reports when `report.percent` is below
+/// `minimum`: one `coverage.below_minimum`, then a `coverage.untested` for
+/// each untested endpoint, located at its route in the source. Nothing
+/// when the minimum is met.
+pub fn minimum_failures(report: &CoverageReport, minimum: usize) -> Vec<Diagnostic> {
+    if report.percent >= minimum {
+        return Vec::new();
+    }
+    let mut failures = vec![below_minimum_error(report, minimum)];
+    for endpoint in &report.untested {
+        failures.push(untested_error(endpoint));
+    }
+    failures
+}
+
+fn below_minimum_error(report: &CoverageReport, minimum: usize) -> Diagnostic {
+    Diagnostic::error(
+        codes::COVERAGE_BELOW_MINIMUM,
+        format!(
+            "coverage is {}% ({} of {} endpoints tested), below the minimum of {minimum}%",
+            report.percent, report.covered, report.total
+        ),
+    )
+    .file("inventory.json")
+    .expected(format!(
+        "at least {minimum}% of the endpoints in inventory.json tested"
+    ))
+    .found_str(&format!("{}%", report.percent))
+    .hint("add a request item for each untested endpoint below (`apiproof add` scaffolds one)")
+    .spec(spec::CHECK)
+}
+
+fn untested_error(endpoint: &UntestedEndpoint) -> Diagnostic {
+    let line = usize::try_from(endpoint.source.line).unwrap_or(usize::MAX);
+    Diagnostic::error(
+        codes::COVERAGE_UNTESTED,
+        format!("{} {} has no test", endpoint.method, endpoint.path),
+    )
+    .file(endpoint.source.file.clone())
+    .position(line, 1)
+    .expected("at least one request item that calls this endpoint")
+    .hint(format!(
+        "scaffold one with `{}`, then fill in its x-assert",
+        endpoint.add_command
+    ))
+    .spec(spec::CHECK)
 }
 
 /// The index of `endpoint` (a reference into `endpoints`).

@@ -1,6 +1,6 @@
 ---
 name: apiproof
-description: Build, run and document HTTP API tests for any codebase with the apiproof CLI. Use when asked to test an API, add API tests, check which endpoints are untested, record API examples, or produce API docs from real responses. Works for any language or framework: find the routes, record them in the inventory, scaffold and fill in test items, run them against the local server, record the responses, and build the docs site.
+description: Build, run and document HTTP API tests for any codebase with the apiproof CLI. Use when asked to test an API, add API tests, check which endpoints are untested, update tests after changing routes, set up API checks in CI, record API examples, or produce API docs from real responses. Works for any language or framework: find the routes, record them in the inventory, scaffold and fill in test items, run them against the local server, record the responses, and build the docs site.
 ---
 
 # apiproof
@@ -25,6 +25,18 @@ Every command takes the project path as its first argument (default `.apiproof`)
 8. **Record.** `apiproof run --record` saves each passing response as a docs example. Add `x-volatile` paths for IDs and timestamps first, so re-recording doesn't change the examples.
 9. **Check coverage.** `apiproof coverage` until every endpoint is tested and no item is unmatched.
 10. **Build the docs.** `apiproof build` writes a static site to `.apiproof/site/`; `apiproof serve` previews it on `http://127.0.0.1:8780/`.
+
+## After changing routes
+
+Whenever you add, remove or change a route in the code, in this task or a later one, keep `.apiproof/` in step before you finish:
+
+1. Update the inventory: `apiproof inventory add` for new or moved routes (adding an existing method and path updates its source line). For a removed route, delete its entry from `inventory.json` and its items from `collection.json`.
+2. `apiproof coverage`: add items for every untested endpoint, and fix or remove items that match no endpoint.
+3. `apiproof run`, then `apiproof diff`: it compares the run with the recorded examples. Each `drift.*` finding is a response whose status or body shape no longer matches the docs. If the change is intended, `apiproof run --record` updates the examples; if not, the API has regressed, so tell the user.
+
+`apiproof check --min-coverage 80` does lint, coverage and run in one command, the way CI runs it. Add `--drift` to include step 3. Don't lower a project's `--min-coverage` to make CI pass; add the missing tests.
+
+## Postman
 
 If the user's team runs tests in Postman or Newman, `apiproof export-postman --out postman/collection.json` writes a copy with each `x-assert` as `pm.test` scripts. It's a one-way copy: keep editing `collection.json`, never the export, and export again after changes.
 
@@ -72,3 +84,5 @@ Common codes:
 | `check.capture` | The capture path matched nothing; check the response body in the failure's hint |
 | `inventory.path_invalid` | Use the canonical path from the hint, or let `apiproof inventory add` normalize it |
 | `add.item_exists` | Pass a different `--name` for another case of the same endpoint |
+| `coverage.untested` | `check` found an endpoint with no item; run the `apiproof add` command in the hint, then fill in the item |
+| `drift.status`, `drift.field_added`, `drift.field_removed`, `drift.type_changed` | The API's response no longer matches the recorded example. Re-record with `apiproof run --record` if the change is intended; otherwise tell the user |

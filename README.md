@@ -198,7 +198,7 @@ Tell the user:
 
 ## Project status
 
-The current release is **v0.1.0**, the first public one. Phases 0 to 6 of the [build plan](docs/PLAN.md) are done, and Phase 8 has started:
+The current release is **v0.1.0**, the first public one. Phases 0 to 7 of the [build plan](docs/PLAN.md) are done, and Phase 8 has started:
 
 | Phase | What | Status |
 | --- | --- | --- |
@@ -209,7 +209,7 @@ The current release is **v0.1.0**, the first public one. Phases 0 to 6 of the [b
 | 4 | Docs viewer: `serve`, `build` | Done |
 | 5 | Agent skill, `inventory`, `coverage`, `add`, example apps for evals | Done (Spring and Laravel example apps still to come) |
 | 6 | `export-postman`: generate `pm.test` scripts | Done |
-| 7 | `diff` and `check` for drift detection in CI | Planned |
+| 7 | `diff` and `check` for drift detection in CI | Done |
 | 8 | Prebuilt binaries and install scripts | Done |
 | 8 | Homebrew, `cargo install apiproof`, Claude Code plugin | Planned |
 
@@ -748,6 +748,8 @@ Every command accepts `--format human|json` (default `human`) and `-h, --help`. 
 | `apiproof run [PATH] [OPTIONS]` | Send the requests in order and check the responses |
 | `apiproof serve [PATH] [--port N]` | Serve the docs on `127.0.0.1` (default port 8780; `0` picks a free port) |
 | `apiproof build [PATH] [--out DIR]` | Export the docs as a static site (default: `site/` in the project) |
+| `apiproof diff [PATH] [--log FILE]` | Compare the newest run log with the recorded examples: statuses with no example, and body fields added, removed or with a new type. Exit 1 on drift |
+| `apiproof check [PATH] [--min-coverage N] [--drift] [RUN OPTIONS]` | Lint, coverage and run in one command, for CI. Fails below the coverage minimum, naming each untested route's file and line |
 | `apiproof export-postman [PATH] --out FILE [--strip-extensions]` | Write a copy of the collection for Postman and Newman, with each `x-assert` turned into `pm.test` scripts |
 
 ### `run` options
@@ -864,43 +866,23 @@ Secrets files are never exported, so pass secrets with `--env-var` or add them t
 
 ## Using apiproof in CI
 
-A one-shot `apiproof check` command is planned for Phase 7. Until then, combine `lint` and `run --junit`. Here's an example GitHub Actions job; replace the "start the app" step with your own:
+`apiproof check` runs everything CI needs in one command: lint, coverage against `inventory.json`, and the requests. It takes every `run` option.
 
-```yaml
-name: API tests
-on: [push, pull_request]
-
-jobs:
-  api:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install apiproof
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/AL-Hareth/apiproof/main/install.sh | APIPROOF_NO_SKILL=1 sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Start the app
-        run: |
-          npm ci
-          npm start &
-          npx wait-on http://localhost:3000/health
-      - name: Lint and run
-        run: |
-          apiproof lint
-          apiproof run --junit apiproof-junit.xml
-      - name: Build the docs
-        if: always()
-        run: apiproof build --out site
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: api-docs-and-results
-          path: |
-            site/
-            apiproof-junit.xml
+```sh
+apiproof check --min-coverage 80 --drift --junit apiproof-junit.xml
 ```
 
-Pin a version with `APIPROOF_VERSION=v0.1.0` so CI doesn't change under you. Secrets for CI can be written to `.apiproof/environments/<env>.secrets.json` from your CI's secret store in a step before `run`, or passed with `--var`. Values passed with `--var` aren't masked like secrets-file values, so prefer the file.
+- `--min-coverage 80` fails the check when fewer than 80% of the endpoints in the inventory have a test. Each untested endpoint is reported with its route's file and line and the `apiproof add` command that scaffolds its test, so a PR that adds a route without a test fails with a message that says exactly what to do.
+- `--drift` compares this run's responses with the examples recorded in `collection.json`, and fails when a status or the shape of a body changed (fields added, removed, or with a new JSON type). Values aren't compared. Run `apiproof run --record` to accept an intended change.
+- `--junit` writes the run's JUnit file plus a `coverage` and a `drift` test suite, for your CI's test report.
+
+The exit code is 0 when everything passed, 1 for a failed test, low coverage or drift, 2 for a config or lint error, and 3 for a network error.
+
+[examples/ci/github-actions.yml](examples/ci/github-actions.yml) is a complete GitHub Actions workflow: it installs apiproof, starts your app, writes the secrets file from the repository's secrets, runs `apiproof check`, uploads the docs site and the JUnit file, and publishes the docs to GitHub Pages from `main`. Copy it to `.github/workflows/` and replace the "Start the app" step with your own.
+
+Pin a version with `APIPROOF_VERSION=v0.1.0` so CI doesn't change under you. Secrets for CI can be written to `.apiproof/environments/<env>.secrets.json` from your CI's secret store in a step before `check`, or passed with `--var`. Values passed with `--var` aren't masked like secrets-file values, so prefer the file.
+
+`apiproof diff` does the drift comparison on its own, against the newest run log in `.apiproof/runs/` (or `--log FILE`).
 
 ---
 
@@ -933,7 +915,7 @@ The code is a Rust workspace:
 | `crates/apiproof-cli` | The `apiproof` binary: argument parsing and output formatting only |
 | `crates/apiproof-viewer` | `serve` (a small hand-written HTTP server) and `build`, with the vanilla HTML/CSS/JS UI embedded at compile time |
 | `skill/apiproof/` | The agent skill. Its JSON examples and the commands it mentions are checked by the test suite |
-| `examples/` | The same notes API in Express and FastAPI, with answer keys, for scoring agents (see [examples/README.md](examples/README.md)) |
+| `examples/` | The same notes API in Express and FastAPI, with answer keys, for scoring agents (see [examples/README.md](examples/README.md)), and a GitHub Actions workflow in `ci/` |
 | `tests/fixtures/` | Sample projects and a tiny test HTTP server; integration tests never touch the network |
 | `docs/` | [PLAN.md](docs/PLAN.md) (phases) and [SPEC.md](docs/SPEC.md), the contract for every file format |
 
@@ -962,10 +944,6 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [DEPENDENCIES.md](DEPENDENCIES.md) b
 From [docs/PLAN.md](docs/PLAN.md):
 
 - **Phase 5, remaining:** Spring and Laravel example apps for skill evals.
-- **Phase 7, drift detection and CI:**
-  - `apiproof diff` compares recorded examples.
-  - `apiproof check` runs lint, coverage and run in one command, with thresholds like `--min-coverage 80`.
-  - A ready-made GitHub Actions example.
 - **Phase 8, distribution** (prebuilt binaries and install scripts are done):
   - `cargo install apiproof` and a Homebrew tap.
   - A Claude Code plugin bundling the skill with `/api-discover`, `/api-test` and `/api-docs`.
