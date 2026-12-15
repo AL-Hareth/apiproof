@@ -1,0 +1,13 @@
+{
+  "name": "apiproof",
+  "owner": {
+    "name": "AL-Hareth"
+  },
+  "plugins": [
+    {
+      "name": "apiproof",
+      "source": "./plugin",
+      "description": "API tests and docs that live in your repo, built for AI agents"
+    }
+  ]
+}

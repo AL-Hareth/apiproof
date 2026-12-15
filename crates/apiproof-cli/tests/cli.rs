@@ -47,6 +47,10 @@ fn copy_project(name: &str, fixture_name: &str) -> PathBuf {
         )
         .unwrap();
     }
+    let inventory = Path::new(&fixture(fixture_name)).join("inventory.json");
+    if inventory.is_file() {
+        std::fs::copy(inventory, project.join("inventory.json")).unwrap();
+    }
     project
 }
 
@@ -514,6 +518,254 @@ fn viewer_usage_errors_are_diagnostics() {
 }
 
 #[test]
+fn export_postman_writes_scripts_and_guards_the_collection() {
+    let project = copy_project("export-postman", "basic");
+    let out_file = project.join("postman/collection.json");
+    let out = apiproof(
+        &[
+            "export-postman",
+            project.to_str().unwrap(),
+            "--out",
+            out_file.to_str().unwrap(),
+            "--format",
+            "json",
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    let report = json(&out);
+    assert_eq!(report["items"], 5);
+    assert_eq!(report["scripts"], 5);
+    let written = std::fs::read_to_string(&out_file).unwrap();
+    assert!(written.contains("pm.test("), "{written}");
+    assert!(written.contains("x-assert"));
+    assert!(
+        !written.contains("correct-horse"),
+        "a secret reached the export"
+    );
+
+    let stripped = project.join("stripped.json");
+    let out = apiproof(
+        &[
+            "export-postman",
+            project.to_str().unwrap(),
+            "--out",
+            stripped.to_str().unwrap(),
+            "--strip-extensions",
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(0));
+    assert!(stdout(&out).contains("wrote "), "{}", stdout(&out));
+    let written = std::fs::read_to_string(&stripped).unwrap();
+    assert!(!written.contains("\"x-"), "{written}");
+
+    let collection = project.join("collection.json");
+    let before = std::fs::read_to_string(&collection).unwrap();
+    let out = apiproof(
+        &[
+            "export-postman",
+            project.to_str().unwrap(),
+            "--out",
+            collection.to_str().unwrap(),
+            "--format",
+            "json",
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        json(&out)["diagnostics"][0]["code"],
+        "export.would_overwrite"
+    );
+    assert_eq!(std::fs::read_to_string(&collection).unwrap(), before);
+}
+
+#[test]
+fn export_postman_usage_errors_are_diagnostics() {
+    for (args, code) in [
+        (vec!["export-postman"], "cli.bad_value"),
+        (
+            vec!["export-postman", "--outt", "x.json"],
+            "cli.unknown_option",
+        ),
+        (
+            vec!["export-postman", "a", "b", "--out", "x.json"],
+            "cli.unexpected_argument",
+        ),
+    ] {
+        let mut args = args.clone();
+        args.extend(["--format", "json"]);
+        let out = apiproof(&args, None);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(json(&out)["diagnostics"][0]["code"], code, "{args:?}");
+    }
+}
+
+/// Adds an endpoint that no item tests to a project's inventory.
+fn add_untested_endpoint(project: &Path) {
+    let out = apiproof(
+        &[
+            "inventory",
+            "add",
+            project.to_str().unwrap(),
+            "--method",
+            "GET",
+            "--path",
+            "/slow",
+            "--source",
+            "tests/fixtures/server/src/lib.rs:360",
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+}
+
+#[test]
+fn check_fails_when_an_endpoint_has_no_test() {
+    let base_url = format!("base_url={}", fixture_server());
+    let project = copy_project("check-untested", "basic");
+    let out = apiproof(
+        &[
+            "check",
+            project.to_str().unwrap(),
+            "--var",
+            &base_url,
+            "--min-coverage",
+            "100",
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    assert!(stdout(&out).contains("check: passed"), "{}", stdout(&out));
+
+    add_untested_endpoint(&project);
+    let junit = project.join("junit.xml");
+    let out = apiproof(
+        &[
+            "check",
+            project.to_str().unwrap(),
+            "--var",
+            &base_url,
+            "--min-coverage",
+            "100",
+            "--junit",
+            junit.to_str().unwrap(),
+        ],
+        None,
+    );
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("error[coverage.below_minimum]"), "{text}");
+    assert!(
+        text.contains("error[coverage.untested]: GET /slow has no test"),
+        "{text}"
+    );
+    assert!(
+        text.contains("--> tests/fixtures/server/src/lib.rs:360:1"),
+        "{text}"
+    );
+    assert!(text.contains("apiproof add"), "{text}");
+    assert!(
+        text.contains("check: failed (coverage below the minimum)"),
+        "{text}"
+    );
+    let xml = std::fs::read_to_string(&junit).unwrap();
+    assert!(xml.contains("<testsuite name=\"coverage\""), "{xml}");
+    assert!(xml.contains("type=\"coverage.untested\""), "{xml}");
+
+    let out = apiproof(
+        &[
+            "check",
+            project.to_str().unwrap(),
+            "--var",
+            &base_url,
+            "--min-coverage",
+            "80",
+            "--format",
+            "json",
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    let report = json(&out);
+    assert_eq!(report["coverage"]["percent"], 80);
+    assert_eq!(report["coverage"]["minimum"], 80);
+    assert_eq!(report["run"]["passed"], 5);
+}
+
+#[test]
+fn check_usage_and_lint_errors_exit_2() {
+    for (args, code) in [
+        (vec!["check", "--min-coverage", "101"], "cli.bad_value"),
+        (vec!["check", "--min-coverag", "1"], "cli.unknown_option"),
+        (vec!["check", "a", "b"], "cli.unexpected_argument"),
+    ] {
+        let mut args = args.clone();
+        args.extend(["--format", "json"]);
+        let out = apiproof(&args, None);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(json(&out)["diagnostics"][0]["code"], code, "{args:?}");
+    }
+    let project = copy_project("check-invalid", "basic");
+    std::fs::write(project.join("collection.json"), "{").unwrap();
+    let out = apiproof(&["check", project.to_str().unwrap()], None);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        stdout(&out).contains("nothing was sent"),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn diff_reports_drift_from_the_recorded_examples() {
+    let base_url = format!("base_url={}", fixture_server());
+    let project = copy_project("diff", "basic");
+    let out = apiproof(
+        &["diff", project.to_str().unwrap(), "--format", "json"],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(2), "{}", stdout(&out));
+    assert_eq!(json(&out)["diagnostics"][0]["code"], "diff.no_run_log");
+
+    let project_arg = project.to_str().unwrap();
+    let out = apiproof(&["run", project_arg, "--var", &base_url, "--record"], None);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    let out = apiproof(&["diff", project_arg], None);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    assert!(
+        stdout(&out).contains("no drift: 5 items"),
+        "{}",
+        stdout(&out)
+    );
+
+    // Pretend the docs were recorded when /health returned another shape.
+    let collection_file = project.join("collection.json");
+    let text = std::fs::read_to_string(&collection_file).unwrap();
+    let changed = text.replacen(
+        r#""body": "{\n  \"status\": \"ok\"\n}""#,
+        r#""body": "{\n  \"status\": \"ok\",\n  \"uptime\": 1\n}""#,
+        1,
+    );
+    assert_ne!(changed, text, "the recorded /health example wasn't found");
+    std::fs::write(&collection_file, changed).unwrap();
+    let out = apiproof(&["diff", project_arg, "--format", "json"], None);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    let report = json(&out);
+    assert_eq!(report["drift"][0]["code"], "drift.field_removed");
+    assert_eq!(report["drift"][0]["item_path"], "Health");
+
+    let out = apiproof(&["check", project_arg, "--var", &base_url, "--drift"], None);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(
+        stdout(&out).contains("docs drifted (1 difference)"),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
 fn serve_prints_its_url_and_answers() {
     use std::io::{BufRead, BufReader, Read, Write};
 
@@ -825,30 +1077,48 @@ fn add_scaffolds_an_item_that_lints_and_needs_its_variables() {
     assert_eq!(json(&bad)["diagnostics"][0]["code"], "cli.bad_value");
 }
 
+/// The repository root.
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The skill's files, and the plugin's slash commands, relative to the root.
+const AGENT_DOCS: &[&str] = &[
+    "skill/apiproof/SKILL.md",
+    "skill/apiproof/references/x-assert.md",
+    "skill/apiproof/references/discovery.md",
+    "plugin/commands/api-discover.md",
+    "plugin/commands/api-test.md",
+    "plugin/commands/api-docs.md",
+];
+
+/// Adds each `` `apiproof <command>` `` mentioned in a text to `commands`.
+fn collect_commands(text: &str, commands: &mut Vec<Vec<String>>) {
+    for mention in text.split("`apiproof ").skip(1) {
+        let words: Vec<&str> = mention.split([' ', '`']).take(2).collect();
+        let mut command = vec![words[0].to_string()];
+        if words[0] == "inventory" {
+            command.push(words[1].to_string());
+        }
+        if !commands.contains(&command) {
+            commands.push(command);
+        }
+    }
+}
+
 #[test]
 fn every_command_in_the_skill_exists() {
-    let skill_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skill/apiproof");
     let mut commands = Vec::new();
-    for file in [
-        "SKILL.md",
-        "references/x-assert.md",
-        "references/discovery.md",
-    ] {
-        let text = std::fs::read_to_string(skill_dir.join(file)).unwrap();
-        for mention in text.split("`apiproof ").skip(1) {
-            let words: Vec<&str> = mention.split([' ', '`']).take(2).collect();
-            let mut command = vec![words[0].to_string()];
-            if words[0] == "inventory" {
-                command.push(words[1].to_string());
-            }
-            if !commands.contains(&command) {
-                commands.push(command);
-            }
-        }
+    for file in AGENT_DOCS {
+        let text = std::fs::read_to_string(repo_root().join(file)).unwrap();
+        collect_commands(&text, &mut commands);
     }
     assert!(commands.len() >= 8, "{commands:?}");
     for command in commands {
         let mut args: Vec<&str> = command.iter().map(String::as_str).collect();
+        if args[0] == "--version" {
+            continue;
+        }
         args.push("--help");
         let out = apiproof(&args, None);
         assert_eq!(
@@ -856,6 +1126,46 @@ fn every_command_in_the_skill_exists() {
             Some(0),
             "`apiproof {}` isn't a command",
             command.join(" ")
+        );
+    }
+}
+
+// Phase 8: the Claude Code plugin
+
+#[test]
+fn the_plugin_bundles_the_current_skill() {
+    for file in [
+        "SKILL.md",
+        "references/x-assert.md",
+        "references/discovery.md",
+    ] {
+        let skill = std::fs::read_to_string(repo_root().join("skill/apiproof").join(file)).unwrap();
+        let bundled = repo_root().join("plugin/skills/apiproof").join(file);
+        let bundled = std::fs::read_to_string(bundled).unwrap();
+        assert!(
+            skill == bundled,
+            "plugin/skills/apiproof/{file} differs from skill/apiproof/{file}: run `cp -r skill/apiproof plugin/skills/`"
+        );
+    }
+}
+
+#[test]
+fn the_plugin_manifests_match_the_release() {
+    let read = |file: &str| -> Value {
+        serde_json::from_str(&std::fs::read_to_string(repo_root().join(file)).unwrap()).unwrap()
+    };
+    let plugin = read("plugin/.claude-plugin/plugin.json");
+    assert_eq!(plugin["name"], "apiproof");
+    assert_eq!(plugin["version"], env!("CARGO_PKG_VERSION"));
+    let marketplace = read(".claude-plugin/marketplace.json");
+    assert_eq!(marketplace["plugins"][0]["name"], "apiproof");
+    assert_eq!(marketplace["plugins"][0]["source"], "./plugin");
+    for name in ["api-discover", "api-test", "api-docs"] {
+        let file = repo_root().join(format!("plugin/commands/{name}.md"));
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(
+            text.starts_with("---\ndescription: "),
+            "{name}.md: no description"
         );
     }
 }

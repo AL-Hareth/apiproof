@@ -6,7 +6,10 @@
 #![allow(clippy::result_large_err)]
 
 mod add;
+mod check;
 mod coverage;
+mod diff;
+mod export;
 mod human;
 mod inventory;
 mod output;
@@ -36,14 +39,17 @@ USAGE:
     apiproof <COMMAND> [OPTIONS]
 
 COMMANDS:
-    init         Create .apiproof/ in a project and add the gitignore entries
-    lint         Check a project or collection file for problems
-    inventory    Record (add) and list the endpoints in your code
-    add          Add a request item for one endpoint to the collection
-    coverage     Show which inventory endpoints have no test
-    run          Send the collection's requests and check the responses
-    serve        Browse the docs in a local web viewer
-    build        Export the docs as a static site
+    init             Create .apiproof/ in a project and add the gitignore entries
+    lint             Check a project or collection file for problems
+    inventory        Record (add) and list the endpoints in your code
+    add              Add a request item for one endpoint to the collection
+    coverage         Show which inventory endpoints have no test
+    run              Send the collection's requests and check the responses
+    serve            Browse the docs in a local web viewer
+    build            Export the docs as a static site
+    diff             Compare the last run with the recorded examples
+    check            Lint, coverage and run in one command, for CI
+    export-postman   Write a Postman collection with test scripts
 
 OPTIONS:
     -h, --help       Print this help (or a command's help: apiproof lint --help)
@@ -93,6 +99,9 @@ const COMMANDS: &[&str] = &[
     "run",
     "serve",
     "build",
+    "diff",
+    "check",
+    "export-postman",
 ];
 
 fn main() -> ExitCode {
@@ -136,6 +145,9 @@ fn run(args: Vec<OsString>) -> Result<ExitCode, Diagnostic> {
             "run" => run::cmd_run(parser),
             "serve" => viewer::cmd_serve(parser),
             "build" => viewer::cmd_build(parser),
+            "export-postman" => export::cmd_export_postman(parser),
+            "diff" => diff::cmd_diff(parser),
+            "check" => check::cmd_check(parser),
             other => {
                 let d = Diagnostic::error(
                     codes::CLI_UNKNOWN_COMMAND,

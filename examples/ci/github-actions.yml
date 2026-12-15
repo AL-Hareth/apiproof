@@ -1,0 +1,82 @@
+# apiproof in GitHub Actions: copy this file to .github/workflows/api.yml in
+# your project and replace the "Start the app" step with your own.
+#
+# `apiproof check` lints the project, fails if fewer than 80% of the
+# endpoints in .apiproof/inventory.json have a test, runs every request,
+# and, with --drift, fails if a response no longer matches the docs
+# recorded in collection.json. A PR that adds a route to the inventory
+# without a test fails with `coverage.untested`, naming the route's file
+# and line and the `apiproof add` command that scaffolds the test.
+name: API tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install apiproof
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/AL-Hareth/apiproof/main/install.sh \
+            | APIPROOF_VERSION=v0.1.0 APIPROOF_NO_SKILL=1 sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Start the app
+        run: |
+          npm ci
+          npm start &
+          npx --yes wait-on http://localhost:3000/health
+
+      # Secrets come from the repository's secret store, never from git.
+      - name: Write the secrets file
+        env:
+          API_PASSWORD: ${{ secrets.API_PASSWORD }}
+        run: |
+          jq -n --arg password "$API_PASSWORD" \
+            '{name: "local", values: [{key: "password", value: $password}]}' \
+            > .apiproof/environments/local.secrets.json
+
+      - name: Check
+        run: apiproof check --min-coverage 80 --drift --junit apiproof-junit.xml
+
+      - name: Build the docs
+        if: always()
+        run: apiproof build --out site
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api-docs-and-results
+          path: |
+            site/
+            apiproof-junit.xml
+
+  # Publishes the docs site to GitHub Pages from main. Turn Pages on first:
+  # Settings > Pages > Source: GitHub Actions.
+  pages:
+    needs: api
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: api-docs-and-results
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

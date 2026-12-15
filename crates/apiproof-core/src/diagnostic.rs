@@ -303,6 +303,16 @@ pub mod codes {
     pub const SERVE_BIND_FAILED: &str = "serve.bind_failed";
     pub const BUILD_WOULD_OVERWRITE: &str = "build.would_overwrite";
 
+    // export-postman
+    pub const EXPORT_WOULD_OVERWRITE: &str = "export.would_overwrite";
+    pub const DIFF_NO_RUN_LOG: &str = "diff.no_run_log";
+    pub const DRIFT_STATUS: &str = "drift.status";
+    pub const DRIFT_FIELD_ADDED: &str = "drift.field_added";
+    pub const DRIFT_FIELD_REMOVED: &str = "drift.field_removed";
+    pub const DRIFT_TYPE_CHANGED: &str = "drift.type_changed";
+    pub const COVERAGE_BELOW_MINIMUM: &str = "coverage.below_minimum";
+    pub const COVERAGE_UNTESTED: &str = "coverage.untested";
+
     // run: before sending
     pub const VARIABLE_UNRESOLVED: &str = "variable.unresolved";
     pub const RUN_FILTER_NO_MATCH: &str = "run.filter_no_match";
@@ -397,6 +407,14 @@ pub mod codes {
         ADD_FOLDER_IS_REQUEST,
         SERVE_BIND_FAILED,
         BUILD_WOULD_OVERWRITE,
+        EXPORT_WOULD_OVERWRITE,
+        DIFF_NO_RUN_LOG,
+        DRIFT_STATUS,
+        DRIFT_FIELD_ADDED,
+        DRIFT_FIELD_REMOVED,
+        DRIFT_TYPE_CHANGED,
+        COVERAGE_BELOW_MINIMUM,
+        COVERAGE_UNTESTED,
         VARIABLE_UNRESOLVED,
         RUN_FILTER_NO_MATCH,
         RUN_HOST_NOT_ALLOWED,
@@ -447,6 +465,9 @@ pub mod spec {
     pub const INVENTORY_COMMAND: &str = "SPEC.md#161-inventory";
     pub const COVERAGE: &str = "SPEC.md#162-coverage";
     pub const ADD: &str = "SPEC.md#163-add";
+    pub const EXPORT_POSTMAN: &str = "SPEC.md#17-postman-export";
+    pub const DRIFT: &str = "SPEC.md#181-diff";
+    pub const CHECK: &str = "SPEC.md#182-check";
 }
 
 #[cfg(test)]

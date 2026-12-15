@@ -74,11 +74,23 @@ const RUN_OPTIONS: &[&str] = &[
 ];
 
 /// Everything parsed from the command line.
-struct RunArgs {
-    path: PathBuf,
-    options: RunOptions,
-    format: Format,
-    junit: Option<PathBuf>,
+pub(crate) struct RunArgs {
+    pub(crate) path: PathBuf,
+    pub(crate) options: RunOptions,
+    pub(crate) format: Format,
+    pub(crate) junit: Option<PathBuf>,
+}
+
+impl RunArgs {
+    /// The defaults: `.apiproof`, human output, no JUnit file.
+    pub(crate) fn new() -> RunArgs {
+        RunArgs {
+            path: PathBuf::from(".apiproof"),
+            options: RunOptions::default(),
+            format: Format::Human,
+            junit: None,
+        }
+    }
 }
 
 /// Runs `apiproof run` and returns its exit code (docs/SPEC.md §10).
@@ -111,7 +123,7 @@ pub(crate) fn cmd_run(parser: lexopt::Parser) -> Result<ExitCode, Diagnostic> {
 
 /// Executes the plan on a single-threaded tokio runtime, then records
 /// (with `--record`), writes the run log and masks the report.
-fn run_plan(plan: &RunPlan, confirmed: bool) -> RunReport {
+pub(crate) fn run_plan(plan: &RunPlan, confirmed: bool) -> RunReport {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -120,12 +132,12 @@ fn run_plan(plan: &RunPlan, confirmed: bool) -> RunReport {
     finish_run(plan, output, SystemTime::now())
 }
 
-fn run_report_json(report: &RunReport) -> String {
+pub(crate) fn run_report_json(report: &RunReport) -> String {
     to_canonical_string(&serde_json::to_value(report).expect("report serializes"))
 }
 
 /// Problems found before sending: printed like lint output, exit code 2.
-fn print_errors(problems: Vec<Diagnostic>, format: Format) -> ExitCode {
+pub(crate) fn print_errors(problems: Vec<Diagnostic>, format: Format) -> ExitCode {
     let report = LintReport::new(problems);
     match format {
         Format::Json => print!("{}", report_json(&report)),
@@ -135,7 +147,12 @@ fn print_errors(problems: Vec<Diagnostic>, format: Format) -> ExitCode {
 }
 
 fn write_junit(path: &Path, report: &RunReport) -> Result<(), Diagnostic> {
-    match std::fs::write(path, to_junit(report)) {
+    write_junit_xml(path, &to_junit(report))
+}
+
+/// Writes a JUnit file; a failure is `file.write`.
+pub(crate) fn write_junit_xml(path: &Path, xml: &str) -> Result<(), Diagnostic> {
+    match std::fs::write(path, xml) {
         Ok(()) => Ok(()),
         Err(error) => Err(junit_write_error(path, &error)),
     }
@@ -156,7 +173,7 @@ fn junit_write_error(path: &Path, error: &std::io::Error) -> Diagnostic {
 
 /// Asks once, on the terminal, before sending DELETE/PUT/PATCH to non-local
 /// hosts. With no terminal (CI, agents) the answer is no.
-fn ask_to_confirm(confirmations: &[Confirmation]) -> bool {
+pub(crate) fn ask_to_confirm(confirmations: &[Confirmation]) -> bool {
     if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
         return false;
     }
@@ -182,46 +199,103 @@ fn ask_to_confirm(confirmations: &[Confirmation]) -> bool {
 
 /// Parses `run`'s arguments. `None` means help was printed.
 fn parse_run_args(mut parser: lexopt::Parser) -> Result<Option<RunArgs>, Diagnostic> {
-    let mut path: Option<PathBuf> = None;
-    let mut options = RunOptions::default();
-    let mut format = Format::Human;
-    let mut junit: Option<PathBuf> = None;
+    let mut args = RunArgs::new();
+    let mut path_given = false;
     while let Some(arg) = parser.next().map_err(lexopt_error)? {
+        let arg = OwnedArg::from(arg);
+        if arg.is_help() {
+            print!("{RUN_USAGE}");
+            return Ok(None);
+        }
+        if apply_run_option(&arg, &mut parser, &mut args)? {
+            continue;
+        }
         match arg {
-            Short('h') | Long("help") => {
-                print!("{RUN_USAGE}");
-                return Ok(None);
+            OwnedArg::Value(value) if !path_given => {
+                args.path = PathBuf::from(value);
+                path_given = true;
             }
-            Long("env") => options.env = Some(text_value(&mut parser, "--env")?),
-            Long("var") => options
-                .vars
-                .push(parse_var(&text_value(&mut parser, "--var")?)?),
-            Long("folder") => options.folders.push(text_value(&mut parser, "--folder")?),
-            Long("item") => options.items.push(text_value(&mut parser, "--item")?),
-            Long("bail") => options.bail = true,
-            Long("allow-host") => options
-                .allow_hosts
-                .push(text_value(&mut parser, "--allow-host")?),
-            Long("yes") => options.yes = true,
-            Long("insecure") => options.insecure = true,
-            Long("follow-redirects") => options.follow_redirects = true,
-            Long("record") => options.record = true,
-            Long("timeout") => {
-                options.timeout_secs = parse_timeout(&text_value(&mut parser, "--timeout")?)?
+            OwnedArg::Value(value) => {
+                return Err(unexpected_argument(&value, "apiproof run takes one PATH"));
             }
-            Long("format") => format = parse_format(&mut parser, "apiproof run")?,
-            Long("junit") => junit = Some(PathBuf::from(text_value(&mut parser, "--junit")?)),
-            Value(value) if path.is_none() => path = Some(PathBuf::from(value)),
-            Value(value) => return Err(unexpected_argument(&value, "apiproof run takes one PATH")),
-            other => return Err(unknown_option(&other, RUN_OPTIONS, "apiproof run --help")),
+            other => return Err(other.unknown(RUN_OPTIONS, "apiproof run --help")),
         }
     }
-    Ok(Some(RunArgs {
-        path: path.unwrap_or_else(|| PathBuf::from(".apiproof")),
-        options,
-        format,
-        junit,
-    }))
+    Ok(Some(args))
+}
+
+/// A command-line argument with its text copied, so a handler can read the
+/// option's value from the parser while looking at the option.
+pub(crate) enum OwnedArg {
+    Short(char),
+    Long(String),
+    Value(OsString),
+}
+
+impl From<lexopt::Arg<'_>> for OwnedArg {
+    fn from(arg: lexopt::Arg<'_>) -> OwnedArg {
+        match arg {
+            Short(short) => OwnedArg::Short(short),
+            Long(long) => OwnedArg::Long(long.to_string()),
+            Value(value) => OwnedArg::Value(value),
+        }
+    }
+}
+
+impl OwnedArg {
+    /// The long option's name, without `--`.
+    pub(crate) fn long(&self) -> Option<&str> {
+        match self {
+            OwnedArg::Long(long) => Some(long),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_help(&self) -> bool {
+        matches!(self, OwnedArg::Short('h')) || self.long() == Some("help")
+    }
+
+    /// The `cli.unknown_option` diagnostic for this argument.
+    pub(crate) fn unknown(&self, known: &[&str], help: &str) -> Diagnostic {
+        match self {
+            OwnedArg::Short(short) => unknown_option(&Short(*short), known, help),
+            OwnedArg::Long(long) => unknown_option(&Long(long), known, help),
+            OwnedArg::Value(value) => unknown_option(&Value(value.clone()), known, help),
+        }
+    }
+}
+
+/// Applies one of `run`'s options (everything but PATH and `--help`).
+/// Returns false when `arg` isn't one of them.
+pub(crate) fn apply_run_option(
+    arg: &OwnedArg,
+    parser: &mut lexopt::Parser,
+    args: &mut RunArgs,
+) -> Result<bool, Diagnostic> {
+    let long = match arg.long() {
+        Some(long) => long,
+        None => return Ok(false),
+    };
+    let options = &mut args.options;
+    match long {
+        "env" => options.env = Some(text_value(parser, "--env")?),
+        "var" => options.vars.push(parse_var(&text_value(parser, "--var")?)?),
+        "folder" => options.folders.push(text_value(parser, "--folder")?),
+        "item" => options.items.push(text_value(parser, "--item")?),
+        "bail" => options.bail = true,
+        "allow-host" => options
+            .allow_hosts
+            .push(text_value(parser, "--allow-host")?),
+        "yes" => options.yes = true,
+        "insecure" => options.insecure = true,
+        "follow-redirects" => options.follow_redirects = true,
+        "record" => options.record = true,
+        "timeout" => options.timeout_secs = parse_timeout(&text_value(parser, "--timeout")?)?,
+        "format" => args.format = parse_format(parser, "apiproof run")?,
+        "junit" => args.junit = Some(PathBuf::from(text_value(parser, "--junit")?)),
+        _ => return Ok(false),
+    }
+    Ok(true)
 }
 
 /// An option's value as text; empty values are rejected.

@@ -22,6 +22,8 @@ Contents:
 14. [Running](#14-running)
 15. [Viewer](#15-viewer)
 16. [Agent commands](#16-agent-commands)
+17. [Postman export](#17-postman-export)
+18. [Drift and CI](#18-drift-and-ci)
 
 ---
 
@@ -577,6 +579,8 @@ The spec version is `MAJOR.MINOR`. Until 1.0, any minor version may change forma
 - **0.1, Phase 3 amendment** (2026-12-04): Added `run --record` (§14.5) and the run log (§14.6). `x-volatile` accepts `header:<Name>` entries (§4.1). `x-meta` drops `duration_ms` and `last_run`, and changes only on a real change (§4.2). Redaction gained its two-step order and learned secrets (§5). New codes `volatile.header_invalid` and `config.pattern_invalid`; a write failure after a run exits 2 (§10). The version stays 0.1: the formats are still a draft and no released tool wrote the old `x-meta` shape.
 - **0.1, Phase 4 amendment** (2026-12-04): Added §15 (the viewer: `serve`, `build` and `site.json`), the lenient `inventory.json` read (§6), and the codes `inventory.invalid`, `serve.bind_failed` and `build.would_overwrite`. No stored file format changed, so the version stays 0.1.
 - **0.1, Phase 5 amendment** (2026-12-04): Added §16 (the agent commands `inventory add`, `inventory list`, `coverage` and `add`). `inventory.json` is now validated strictly by lint, with canonical paths and no duplicates (§6), replacing the lenient read and its `inventory.invalid` warning (never released) with the `inventory.*` codes in §13.2. New codes `inventory.source_not_found`, `add.item_exists` and `add.folder_is_request`. The file's fields didn't change, so the version stays 0.1.
+- **0.1, Phase 6 amendment** (2026-12-12): Added §17 (`export-postman`: a one-way copy of the collection for Postman and Newman, with each `x-assert` turned into a test script) and the code `export.would_overwrite`. No stored file format changed, so the version stays 0.1.
+- **0.1, Phase 7 amendment** (2026-12-12): Added §18 (`diff`, which compares the newest run log with the recorded examples, and `check`, the CI gate) and the codes `diff.no_run_log`, `drift.status`, `drift.field_added`, `drift.field_removed`, `drift.type_changed`, `coverage.below_minimum` and `coverage.untested`. No stored file format changed, so the version stays 0.1.
 
 ## 13. Lint and diagnostics
 
@@ -710,6 +714,14 @@ Command-line usage errors use the same shape, on stderr in human format, or on s
 | `add.folder_is_request` | error | `add`: a `--folder` segment names a request, not a folder (§16.3) |
 | `serve.bind_failed` | error | `serve` can't listen on `127.0.0.1:<port>`, usually because the port is taken |
 | `build.would_overwrite` | error | `build`'s output directory holds an `index.html`, `app.js` or `app.css` that an earlier `build` didn't write; nothing is written (§15.2) |
+| `export.would_overwrite` | error | `export-postman --out` names the project's own `collection.json`; nothing is written (§17) |
+| `diff.no_run_log` | error | `diff` found no log in `runs/` (or `check --drift` ran without writing one); nothing is compared (§18.1) |
+| `drift.status` | error | A logged response has a status that the item has no recorded example for (§18.1) |
+| `drift.field_added` | error | A body field in the logged response isn't in the recorded example (§18.1) |
+| `drift.field_removed` | error | A body field in the recorded example is missing from the logged response (§18.1) |
+| `drift.type_changed` | error | A body field's JSON type differs from the recorded example's (§18.1) |
+| `coverage.below_minimum` | error | `check --min-coverage N`: fewer than N% of the inventory's endpoints are tested (§18.2) |
+| `coverage.untested` | error | `check`, below the minimum: one per untested endpoint, located at its `source` (§18.2) |
 | `variable.unresolved` | error | A `{{name}}` resolves nowhere (§8). Before the run: exit 2, nothing sent. During the run (e.g. after a failed capture): that item fails and isn't sent |
 | `run.filter_no_match` | error | A `--folder` or `--item` value matches no folder or item |
 | `run.host_not_allowed` | error | A request's host isn't in `allowed_hosts` or `--allow-host` |
@@ -1140,3 +1152,82 @@ The new item is appended to the end of the folder (or the collection root), with
 The URL is `{{base_url}}` plus the canonical path, with each `{name}` parameter written as the variable `{{name}}`, so `run` reports `variable.unresolved` until the variable is defined or captured by an earlier item (§14.1). Only POST, PUT and PATCH get the empty JSON body; `run` adds its `Content-Type` (§14.2).
 
 If the folder already holds an item with that name, nothing is written (`add.item_exists`); so too when a `--folder` segment names a request (`add.folder_is_request`). The rest of `collection.json` is saved as it was loaded (§2.3, §11). `--format json` prints `{"file", "item_path", "item_index", "url", "warnings"}`.
+
+## 17. Postman export
+
+`apiproof export-postman [PATH] --out FILE [--strip-extensions] [--format human|json]` writes a copy of the collection that runs in Postman and Newman, for teams that keep using them. The collection in the repo stays the source of truth: the export is one-way, and nothing edited in Postman is ever read back. To change a check, edit `x-assert` and export again.
+
+| Option | Meaning |
+| --- | --- |
+| `--out FILE` | Required. The file to write; missing parent directories are created. It MUST NOT be the project's own `collection.json` (`export.would_overwrite`) |
+| `--strip-extensions` | Remove every key that starts with `x-` from the root and every item, for tools that reject unknown keys |
+
+The project is linted first, without its secrets files (as for the viewer, §15). Lint errors are printed and nothing is written, exit 2; warnings are printed and the export goes ahead. A file that can't be written is `file.write`, exit 2. `--format json` prints `{"out", "items", "scripts", "tests", "warnings"}`: request items, items that got a script, and `pm.test` calls across all scripts.
+
+### 17.1 What changes in the copy
+
+The export is the stored tree (§2.3) written canonically (§11), so descriptions, saved examples and unknown fields reach Postman unchanged. Two things are added to every request item:
+
+- When `x-assert` holds any check, a `{"listen": "test", "script": {"type": "text/javascript", "exec": [...]}}` event is appended to `event`, after any events the item already has. Existing scripts are kept, never rewritten.
+- `protocolProfileBehavior.followRedirects` is set to `false`, because `run` doesn't follow redirects (§14). An item that already sets it keeps its value.
+
+Secrets files are never read, so no secret reaches the export. In Postman, import `environments/<name>.json` as the environment and add the secrets by hand; with Newman, pass each one with `--env-var name=value`.
+
+### 17.2 The generated script
+
+Each script starts with a comment saying it was generated and that edits belong in `x-assert`, then defines only the helpers it uses on a local `apiproof` object. It then has one `pm.test` per check, in `run`'s order (§14.2): status, each header, each body path, `duration_ms`, `schema_lite`, then one per capture in `capture` order. Each test is named with the same sentence the viewer shows for that check (§15), so a failure in Postman reads like one in apiproof.
+
+| `x-assert` | Script |
+| --- | --- |
+| `status` | `pm.response.to.have.status(N)`; an array is `oneOf` the codes; a class compares `Math.floor(code / 100)` |
+| `headers` | Values found case-insensitively; repeated headers are joined with `", "`, as in §3.1 |
+| `body` | The body is parsed with `JSON.parse`; a body that isn't JSON fails every body check. Paths are evaluated by a helper that implements §9 exactly (`*`, `..`, negative indexes, quoted keys) |
+| Matchers | `exists`, `absent` on the match list; every other operator applies to every match, like §3.3. `equals`, `contains`, `one_of` and `len` use helpers with apiproof's semantics: deep equality, string or array-element containment, length in Unicode code points, array elements or object keys |
+| `duration_ms` | `pm.response.responseTime` with the same comparisons |
+| `schema_lite` | A helper that returns every mismatch; the test expects none |
+| `capture` | Exactly one match is required; the value is saved with `pm.environment.set` (strings as-is, anything else as JSON), so later items see it as `{{name}}` |
+
+Expected values that contain `{{` are resolved with `pm.variables.replaceIn` at run time, as `run` resolves them (§8).
+
+Known differences from `run`, which stays the reference:
+
+- Regex: JavaScript's `RegExp` has no inline flags, so a leading `(?i)`, `(?m)`, `(?s)` or a mix such as `(?is)` becomes `RegExp` flags; inline flags anywhere else make the pattern invalid in JavaScript and the test fails. Classes such as `\d` and `\w` are ASCII-only in JavaScript and Unicode-aware in apiproof.
+- Numbers: `JSON.parse` reads every number as a 64-bit float, so integers beyond 2^53 and long decimals can compare differently.
+- Variables: a `{{name}}` that Postman can't resolve is sent as literal text, where `run` stops with `variable.unresolved` (§14.1).
+- Timing: Postman measures `responseTime` its own way, so `duration_ms` limits near the edge can differ.
+
+## 18. Drift and CI
+
+### 18.1 `diff`
+
+`apiproof diff [PATH] [--log FILE] [--format human|json]` compares the responses in a run log (§14.6) with the examples recorded in the collection (§14.5), so docs that no longer match the API are noticed. The log is the newest in `runs/` unless `--log` names one; with none, `diff.no_run_log`, exit 2. The project is linted first, without secrets files.
+
+For each request item, the log entry with the same item path (and index, when several share the path) is compared with the item's recorded example for the same status code:
+
+| Finding | When |
+| --- | --- |
+| `drift.status` | The item has examples, but none for the logged status |
+| `drift.field_added` | A body path in the logged response isn't in the example |
+| `drift.field_removed` | A body path in the example isn't in the logged response |
+| `drift.type_changed` | A path's JSON types in the response (`null`, `boolean`, `number`, `string`, `array`, `object`) include one the example doesn't have, or share none with it |
+
+The comparison is about shape. Values aren't compared, because IDs, counts and timestamps change on every run. Paths are written as in §9 (`$.items[*].id`, `$['a key']`); the elements of an array share the path `[*]`, and the types seen at a path across all elements are merged, so a field that is `null` in one element and a string in another accepts both. Only the topmost difference is reported: a new object is one `field_added`, not one per key. Nothing under an array that is empty on either side is compared. The item's `x-volatile` body paths are replaced with `"<volatile>"` in the logged body first, as recording does. Only JSON bodies are compared (examples whose `_postman_previewlanguage` is `json`); text bodies and a missing body on either side aren't.
+
+Items with no response in the log (not selected, not sent, network error) are listed in `not_in_log`; items with a response but no recorded example are listed in `undocumented`. Neither is drift.
+
+Exit code 0 when nothing drifted, 1 otherwise. `--format json` prints `{"log", "compared", "undocumented", "not_in_log", "drift", "warnings"}`, where `drift` holds the findings as diagnostics located at the item's `response`. To accept an intended change, run `apiproof run --record`.
+
+### 18.2 `check`
+
+`apiproof check [PATH] [--min-coverage N] [--drift] [RUN OPTIONS]` is one command for CI. It accepts every `run` option (§14), and:
+
+1. Lints the project, with secrets, as `run` does. Errors stop everything, exit 2, nothing sent.
+2. Computes coverage (§16.2). Without `inventory.json`, coverage is skipped, unless `--min-coverage` is given, which makes the missing file an error (exit 2).
+3. Runs the requests as `run` does, writing the run log, and recording with `--record`.
+4. With `--drift`, compares the run's own log with the recorded examples as in §18.1.
+
+`--min-coverage N` (0 to 100) fails the check when the coverage percentage is below N: one `coverage.below_minimum`, then one `coverage.untested` per untested endpoint, located at the endpoint's `source` file and line, with its `apiproof add` command in the hint. So a change that adds a route to the inventory without a test fails with the route's location and the command that scaffolds its test.
+
+The exit code is the highest of: the run's (§10), 1 when coverage is below the minimum or anything drifted, and 2 when the drift comparison couldn't run. `--format json` prints `{"exit_code", "errors", "coverage", "drift", "run"}`: `errors` holds the coverage failures and any problem that stopped the drift comparison, `coverage` is the §16.2 report plus `minimum` (or `null` when skipped), `drift` the §18.1 report (or `null` without `--drift`), and `run` the run report (§14.3). The human format prints the run, the coverage line, the drift findings, the errors, and a last line `check: passed` or `check: failed (<reasons>)`.
+
+`--junit FILE` writes the run's JUnit file (§14.4) followed by a `coverage` suite with one test case that fails with the coverage failures (only with `--min-coverage`), and a `drift` suite with one test case per drifted item and one passing case for the rest (only with `--drift`). The `<testsuites>` totals count every suite.

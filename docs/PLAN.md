@@ -167,11 +167,11 @@ Done when: on each example app, a fresh agent session reaches at least 90% endpo
 
 Goal: teams can still use Postman.
 
-- [ ] `apiproof export-postman --out file.json`: copies the collection and turns each `x-assert` into equivalent `pm.test` scripts (`pm.response.to.have.status`, `pm.expect(json.email).to.eql(…)`, `pm.environment.set` for captures)
-- [ ] Optional: strip the `x-*` fields from the export
-- [ ] Golden tests: snapshot the generated scripts for every matcher type
-- [ ] Manual check: import into Postman and run the collection, and the results match `apiproof run`
-- [ ] Write down in SPEC.md that edits made in Postman aren't imported back in the MVP
+- [x] `apiproof export-postman --out file.json`: copies the collection and turns each `x-assert` into equivalent `pm.test` scripts (`pm.response.to.have.status`, `pm.expect(json.email).to.eql(…)`, `pm.environment.set` for captures)
+- [x] Optional: strip the `x-*` fields from the export (`--strip-extensions`)
+- [x] Golden tests: snapshot the generated scripts for every matcher type (`crates/apiproof-core/tests/postman.rs`)
+- [ ] Manual check: import into Postman and run the collection, and the results match `apiproof run` (checked with Newman 6 against the fixture server: `scripts/newman-check.sh`, 0 failures for basic, folders-vars and matchers, and every deliberately broken check fails; the Postman app itself is still to be tried by hand)
+- [x] Write down in SPEC.md that edits made in Postman aren't imported back in the MVP (§17)
 
 Done when: the fixture export runs green in Postman and Newman.
 
@@ -179,10 +179,10 @@ Done when: the fixture export runs green in Postman and Newman.
 
 Goal: the docs can't go stale without someone noticing.
 
-- [ ] `apiproof diff`: compares the last two recorded examples per item and reports added, removed or changed fields and status codes
-- [ ] `apiproof check`: lint + coverage + run in one command for CI, with configurable thresholds (`--min-coverage 80`)
-- [ ] A GitHub Actions example: start the app, run `apiproof check --junit`, and upload `site/` as an artifact or Pages deploy
-- [ ] Skill update: after changing route code, the agent runs `coverage` and updates items
+- [x] `apiproof diff`: compares the last two recorded examples per item and reports added, removed or changed fields and status codes (compares the newest run log with the recorded examples; shape only, see SPEC §18.1)
+- [x] `apiproof check`: lint + coverage + run in one command for CI, with configurable thresholds (`--min-coverage 80`, plus `--drift`)
+- [x] A GitHub Actions example: start the app, run `apiproof check --junit`, and upload `site/` as an artifact or Pages deploy (`examples/ci/github-actions.yml`)
+- [x] Skill update: after changing route code, the agent runs `coverage` and updates items
 
 Done when: a PR that adds an endpoint without a test fails CI with a clear message.
 
@@ -190,9 +190,9 @@ Done when: a PR that adds an endpoint without a test fails CI with a clear messa
 
 Goal: one-line install for people and for agents.
 
-- [ ] Prebuilt binaries for Linux, macOS and Windows (x86\_64 + arm64) on GitHub Releases; `cargo install apiproof`; a Homebrew tap (GitHub Releases done: `.github/workflows/release.yml` builds all six targets on `v*` tags, and `install.sh` / `install.ps1` install them with the skill; `cargo install apiproof` and Homebrew remain)
-- [ ] `plugin/`: a Claude Code plugin bundling the skill plus slash commands (`/api-discover`, `/api-test`, `/api-docs`)
-- [ ] A docs site for the project, built with `apiproof build` on its own example collection
+- [x] Prebuilt binaries for Linux, macOS and Windows (x86\_64 + arm64) on GitHub Releases; `cargo install apiproof`; a Homebrew tap (`.github/workflows/release.yml` builds all six targets on `v*` tags and attaches a Homebrew formula from `scripts/homebrew-formula.sh`; `install.sh` / `install.ps1` install them with the skill; the CLI package is renamed `apiproof` and `cargo package` passes for all three crates. Still to do by the maintainer: `cargo publish`, and creating the tap repository)
+- [x] `plugin/`: a Claude Code plugin bundling the skill plus slash commands (`/api-discover`, `/api-test`, `/api-docs`), listed by `.claude-plugin/marketplace.json`; a test keeps its skill copy identical to `skill/apiproof/`
+- [x] A docs site for the project, built with `apiproof build` on its own example collection (`.github/workflows/docs-site.yml`, from the basic fixture's recorded examples; deploys once Pages is turned on and `DOCS_SITE` is set)
 - [ ] A README with a demo GIF going from repo to agent run to shared docs site
 
 Done when: someone new goes from install to a viewer showing their own API in under 10 minutes.
@@ -217,7 +217,7 @@ Language-agnostic API testing and docs for AI agents. Rust workspace; see docs/P
 ## Commands
 - cargo fmt --all && cargo clippy --all-targets -- -D warnings
 - cargo test --workspace
-- cargo run -p apiproof-cli -- run --env local tests/fixtures/basic
+- cargo run -p apiproof -- run --env local tests/fixtures/basic
 
 ## Working style
 - One phase per session. Plan first and wait for approval.

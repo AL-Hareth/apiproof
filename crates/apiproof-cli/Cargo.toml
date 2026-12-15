@@ -1,10 +1,15 @@
 [package]
-name = "apiproof-cli"
-description = "apiproof command-line interface"
+name = "apiproof"
+description = "API tests and docs that live in your repo: a Postman-compatible collection, a runner, recorded examples and a docs site, built for AI agents"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
 
 [[bin]]
 name = "apiproof"

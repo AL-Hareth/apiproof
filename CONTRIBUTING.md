@@ -20,7 +20,7 @@ CI runs the same checks on Linux, macOS and Windows.
 
 ## Ground rules
 
-- `apiproof-core` has no CLI or printing code. `apiproof-cli` only parses arguments and formats output.
+- `apiproof-core` has no CLI or printing code. `apiproof-cli` (the `apiproof` package) only parses arguments and formats output.
 - apiproof never executes JavaScript. Assertions are data (`x-assert`).
 - Secrets are never written to disk; redaction runs before every write.
 - Files apiproof writes are deterministic: stable key order, 2-space indent, `\n` line endings, trailing newline.
@@ -30,7 +30,7 @@ CI runs the same checks on Linux, macOS and Windows.
 
 Releases are built and published by `.github/workflows/release.yml`.
 
-1. Bump `version` under `[workspace.package]` in `Cargo.toml` (for example to `0.2.0`), run `cargo build` so `Cargo.lock` follows, and commit.
+1. Bump `version` under `[workspace.package]` in `Cargo.toml` (for example to `0.2.0`), and the `version` of the two path dependencies under `[workspace.dependencies]` and in `plugin/.claude-plugin/plugin.json` to match (a test checks the plugin's). Run `cargo build` so `Cargo.lock` follows, and commit.
 2. Optional: do a dry run. Open the Actions tab, pick **Release**, and click **Run workflow** on your branch. It builds all six targets and tests `install.sh` and `install.ps1` against the results, but publishes nothing.
 3. Tag the commit and push the tag:
    ```bash
@@ -42,7 +42,17 @@ Releases are built and published by `.github/workflows/release.yml`.
    - runs the tests
    - builds the binaries
    - tests the installers
-   - publishes the release, with the archives, the skill, `SHA256SUMS` and generated notes
+   - publishes the release, with the archives, the skill, `SHA256SUMS`, the Homebrew formula `apiproof.rb` (from `scripts/homebrew-formula.sh`) and generated notes
+
+   `.github/workflows/docs-site.yml` also runs on the tag: it builds the demo docs site with `apiproof build tests/fixtures/basic` and deploys it to GitHub Pages, once Pages is on (Settings > Pages > Source: GitHub Actions) and the repository variable `DOCS_SITE` is `true`. Until then it only uploads the site as an artifact.
+4. Publish the crates, in this order, from the tagged commit:
+   ```bash
+   cargo package -p apiproof-core -p apiproof-viewer -p apiproof   # checks all three
+   cargo publish -p apiproof-core
+   cargo publish -p apiproof-viewer
+   cargo publish -p apiproof
+   ```
+5. Homebrew: copy `apiproof.rb` from the release into `Formula/apiproof.rb` in the tap repository, `AL-Hareth/homebrew-apiproof`.
 
 Asset names have no version in them (`apiproof-<target>.tar.gz`), because the install scripts download `releases/latest/download/<asset>`. Don't rename them.
 

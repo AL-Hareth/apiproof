@@ -119,7 +119,7 @@ irm https://raw.githubusercontent.com/AL-Hareth/apiproof/main/install.ps1 | iex
 **Fallback: build from source.** Use this on any other platform, or if the download is blocked. It needs Rust 1.85+ and a C compiler, and takes one to three minutes:
 
 ```bash
-cargo install --git https://github.com/AL-Hareth/apiproof apiproof-cli --locked
+cargo install --git https://github.com/AL-Hareth/apiproof apiproof --locked
 ```
 
 - **If `cargo` is missing, ask the user before installing Rust** from [rustup.rs](https://rustup.rs).
@@ -138,7 +138,7 @@ The skill is three Markdown files in [`skill/apiproof/`](skill/apiproof/). They 
 - the assertion grammar
 - where each framework defines its routes
 
-- **Claude Code:** step 2 already installed it if `~/.claude` exists. If it didn't, rerun step 2 with `APIPROOF_SKILL_DIR=~/.claude/skills/apiproof`.
+- **Claude Code:** step 2 already installed it if `~/.claude` exists. The [Claude Code plugin](#claude-code-plugin) installs it too, with slash commands. If it didn't, rerun step 2 with `APIPROOF_SKILL_DIR=~/.claude/skills/apiproof`.
 - **Other agents that support Agent Skills** (folders with a `SKILL.md`): rerun step 2 with `APIPROOF_SKILL_DIR` set to `<that agent's skills directory>/apiproof`.
 - **Any other agent**, or if the skill doesn't load in the current session: read the three files and follow them directly. You don't have to install anything to use them.
   - https://raw.githubusercontent.com/AL-Hareth/apiproof/main/skill/apiproof/SKILL.md
@@ -198,7 +198,7 @@ Tell the user:
 
 ## Project status
 
-The current release is **v0.1.0**, the first public one. Phases 0 to 5 of the [build plan](docs/PLAN.md) are done, and Phase 8 has started:
+The current release is **v0.1.0**, the first public one. Phases 0 to 7 of the [build plan](docs/PLAN.md) are done, and most of Phase 8:
 
 | Phase | What | Status |
 | --- | --- | --- |
@@ -208,10 +208,11 @@ The current release is **v0.1.0**, the first public one. Phases 0 to 5 of the [b
 | 3 | Recording (`run --record`), redaction, run logs | Done |
 | 4 | Docs viewer: `serve`, `build` | Done |
 | 5 | Agent skill, `inventory`, `coverage`, `add`, example apps for evals | Done (Spring and Laravel example apps still to come) |
-| 6 | `export-postman`: generate `pm.test` scripts | Planned |
-| 7 | `diff` and `check` for drift detection in CI | Planned |
-| 8 | Prebuilt binaries and install scripts | Done |
-| 8 | Homebrew, `cargo install apiproof`, Claude Code plugin | Planned |
+| 6 | `export-postman`: generate `pm.test` scripts | Done |
+| 7 | `diff` and `check` for drift detection in CI | Done |
+| 8 | Prebuilt binaries, install scripts, Claude Code plugin | Done |
+| 8 | crates.io package and Homebrew formula | Ready; they go live with the next release |
+| 8 | Docs site on GitHub Pages, demo GIF | Workflow ready; GIF still to come |
 
 The file formats are at spec version **0.1** and may still change before 1.0. Changes are logged in [SPEC.md §12](docs/SPEC.md#12-versioning-and-changelog).
 
@@ -281,10 +282,30 @@ On other platforms, or to run the latest `main`, you need:
   - the Visual Studio Build Tools on Windows
 
 ```bash
-cargo install --git https://github.com/AL-Hareth/apiproof apiproof-cli --locked
+cargo install --git https://github.com/AL-Hareth/apiproof apiproof --locked
 ```
 
-The package is `apiproof-cli`; the binary is `apiproof`. To uninstall: `cargo uninstall apiproof-cli`.
+The package and the binary are both `apiproof`. To uninstall: `cargo uninstall apiproof`. (Earlier source installs named the package `apiproof-cli`; if `cargo install` reports a conflicting binary, run `cargo uninstall apiproof-cli` first.)
+
+### Claude Code plugin
+
+The plugin bundles the skill with three slash commands: `/api-discover` (find the routes and record them), `/api-test` (write, run and record tests for the untested endpoints) and `/api-docs` (build or serve the docs site). In Claude Code:
+
+```text
+/plugin marketplace add AL-Hareth/apiproof
+/plugin install apiproof@apiproof
+```
+
+The plugin doesn't include the `apiproof` binary. Its commands check for it first and ask before installing it.
+
+### Homebrew and crates.io
+
+From the next release on:
+
+- each release attaches a Homebrew formula, `apiproof.rb`, for the macOS and Linux binaries. Once it's in a tap, `brew install AL-Hareth/apiproof/apiproof` installs it.
+- the CLI is published to crates.io as `apiproof`, so `cargo install apiproof --locked` builds it from there.
+
+Until then, use the install script or build from source.
 
 ### Install the skill by hand
 
@@ -748,6 +769,9 @@ Every command accepts `--format human|json` (default `human`) and `-h, --help`. 
 | `apiproof run [PATH] [OPTIONS]` | Send the requests in order and check the responses |
 | `apiproof serve [PATH] [--port N]` | Serve the docs on `127.0.0.1` (default port 8780; `0` picks a free port) |
 | `apiproof build [PATH] [--out DIR]` | Export the docs as a static site (default: `site/` in the project) |
+| `apiproof diff [PATH] [--log FILE]` | Compare the newest run log with the recorded examples: statuses with no example, and body fields added, removed or with a new type. Exit 1 on drift |
+| `apiproof check [PATH] [--min-coverage N] [--drift] [RUN OPTIONS]` | Lint, coverage and run in one command, for CI. Fails below the coverage minimum, naming each untested route's file and line |
+| `apiproof export-postman [PATH] --out FILE [--strip-extensions]` | Write a copy of the collection for Postman and Newman, with each `x-assert` turned into `pm.test` scripts |
 
 ### `run` options
 
@@ -846,49 +870,40 @@ apiproof is built to be run by an agent without supervision, so the defaults are
   - saved `response` examples
 - **Kept but not applied** (lint warns): `event` scripts, `auth` blocks, and `formdata`, `file` and `graphql` bodies. Items with those body modes can't be run yet. For auth, use a login item that captures the token, then send it as an `Authorization: Bearer {{token}}` header.
 - **Lossless:** unknown fields keep their position. Loading and saving a real Postman export changes nothing beyond reformatting it to 2-space indentation, which Postman's tab-indented exports get on the first save.
-- **One-way:** the repo is the source of truth. Edits made in Postman aren't imported back. `apiproof export-postman`, which will generate `pm.test` scripts from `x-assert`, is planned for Phase 6.
+- **One-way:** the repo is the source of truth. Edits made in Postman aren't imported back.
+
+### Running your tests in Postman or Newman
+
+`apiproof export-postman --out postman/collection.json` writes a copy of the collection in which every `x-assert` is a set of `pm.test` scripts and every `capture` is a `pm.environment.set`. Redirects are turned off, as in `apiproof run`. Import the file and `.apiproof/environments/local.json` into Postman, or run it with Newman:
+
+```sh
+apiproof export-postman --out postman/collection.json
+newman run postman/collection.json -e .apiproof/environments/local.json --env-var password=...
+```
+
+Secrets files are never exported, so pass secrets with `--env-var` or add them to the Postman environment yourself. `--strip-extensions` drops the `x-*` keys for tools that reject unknown fields. Each test is named like the check in the docs viewer, such as `` `$.email` equals `"ada@example.com"` ``. A few edge cases behave differently in JavaScript (regex flags in the middle of a pattern, integers beyond 2^53); [SPEC.md §17](docs/SPEC.md#17-postman-export) lists them. Export again after editing `x-assert`; don't edit the scripts in Postman.
 
 ---
 
 ## Using apiproof in CI
 
-A one-shot `apiproof check` command is planned for Phase 7. Until then, combine `lint` and `run --junit`. Here's an example GitHub Actions job; replace the "start the app" step with your own:
+`apiproof check` runs everything CI needs in one command: lint, coverage against `inventory.json`, and the requests. It takes every `run` option.
 
-```yaml
-name: API tests
-on: [push, pull_request]
-
-jobs:
-  api:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install apiproof
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/AL-Hareth/apiproof/main/install.sh | APIPROOF_NO_SKILL=1 sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Start the app
-        run: |
-          npm ci
-          npm start &
-          npx wait-on http://localhost:3000/health
-      - name: Lint and run
-        run: |
-          apiproof lint
-          apiproof run --junit apiproof-junit.xml
-      - name: Build the docs
-        if: always()
-        run: apiproof build --out site
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: api-docs-and-results
-          path: |
-            site/
-            apiproof-junit.xml
+```sh
+apiproof check --min-coverage 80 --drift --junit apiproof-junit.xml
 ```
 
-Pin a version with `APIPROOF_VERSION=v0.1.0` so CI doesn't change under you. Secrets for CI can be written to `.apiproof/environments/<env>.secrets.json` from your CI's secret store in a step before `run`, or passed with `--var`. Values passed with `--var` aren't masked like secrets-file values, so prefer the file.
+- `--min-coverage 80` fails the check when fewer than 80% of the endpoints in the inventory have a test. Each untested endpoint is reported with its route's file and line and the `apiproof add` command that scaffolds its test, so a PR that adds a route without a test fails with a message that says exactly what to do.
+- `--drift` compares this run's responses with the examples recorded in `collection.json`, and fails when a status or the shape of a body changed (fields added, removed, or with a new JSON type). Values aren't compared. Run `apiproof run --record` to accept an intended change.
+- `--junit` writes the run's JUnit file plus a `coverage` and a `drift` test suite, for your CI's test report.
+
+The exit code is 0 when everything passed, 1 for a failed test, low coverage or drift, 2 for a config or lint error, and 3 for a network error.
+
+[examples/ci/github-actions.yml](examples/ci/github-actions.yml) is a complete GitHub Actions workflow: it installs apiproof, starts your app, writes the secrets file from the repository's secrets, runs `apiproof check`, uploads the docs site and the JUnit file, and publishes the docs to GitHub Pages from `main`. Copy it to `.github/workflows/` and replace the "Start the app" step with your own.
+
+Pin a version with `APIPROOF_VERSION=v0.1.0` so CI doesn't change under you. Secrets for CI can be written to `.apiproof/environments/<env>.secrets.json` from your CI's secret store in a step before `check`, or passed with `--var`. Values passed with `--var` aren't masked like secrets-file values, so prefer the file.
+
+`apiproof diff` does the drift comparison on its own, against the newest run log in `.apiproof/runs/` (or `--log FILE`).
 
 ---
 
@@ -917,11 +932,12 @@ The code is a Rust workspace:
 
 | Path | What |
 | --- | --- |
-| `crates/apiproof-core` | The library: model, lint, JSONPath, templating, matchers, runner, redaction, recording, coverage, and the viewer's data. No CLI or printing code, so a future MCP server can reuse it |
+| `crates/apiproof-core` | The library: model, lint, JSONPath, templating, matchers, runner, redaction, recording, coverage, the viewer's data and the Postman export. No CLI or printing code, so a future MCP server can reuse it |
 | `crates/apiproof-cli` | The `apiproof` binary: argument parsing and output formatting only |
 | `crates/apiproof-viewer` | `serve` (a small hand-written HTTP server) and `build`, with the vanilla HTML/CSS/JS UI embedded at compile time |
 | `skill/apiproof/` | The agent skill. Its JSON examples and the commands it mentions are checked by the test suite |
-| `examples/` | The same notes API in Express and FastAPI, with answer keys, for scoring agents (see [examples/README.md](examples/README.md)) |
+| `plugin/` | The Claude Code plugin: the slash commands and a copy of the skill, which a test keeps identical to `skill/apiproof/` (after editing the skill, run `cp -r skill/apiproof plugin/skills/`). `.claude-plugin/marketplace.json` lists it |
+| `examples/` | The same notes API in Express and FastAPI, with answer keys, for scoring agents (see [examples/README.md](examples/README.md)), and a GitHub Actions workflow in `ci/` |
 | `tests/fixtures/` | Sample projects and a tiny test HTTP server; integration tests never touch the network |
 | `docs/` | [PLAN.md](docs/PLAN.md) (phases) and [SPEC.md](docs/SPEC.md), the contract for every file format |
 
@@ -931,9 +947,12 @@ cargo test --workspace
 cargo test -p apiproof-fixture-server user_lifecycle    # a single test
 bash scripts/dep-budget.sh                              # dependency budget check
 cargo run -p apiproof-fixture-server -- --port 8787     # the fixture API, by hand
-cargo run -p apiproof-cli -- run tests/fixtures/basic --var base_url=http://127.0.0.1:8787
-cargo run -p apiproof-cli -- serve tests/fixtures/basic
+cargo run -p apiproof -- run tests/fixtures/basic --var base_url=http://127.0.0.1:8787
+cargo run -p apiproof -- serve tests/fixtures/basic
+scripts/newman-check.sh                                 # Postman export checked in Newman (needs Node)
 ```
+
+Releases, crates.io, the Homebrew formula and the docs site are covered in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and [DEPENDENCIES.md](DEPENDENCIES.md) before opening a PR. In short:
 
@@ -949,14 +968,9 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [DEPENDENCIES.md](DEPENDENCIES.md) b
 From [docs/PLAN.md](docs/PLAN.md):
 
 - **Phase 5, remaining:** Spring and Laravel example apps for skill evals.
-- **Phase 6, Postman export:** `apiproof export-postman` turns `x-assert` into `pm.test` scripts, so collections run green in Postman and Newman.
-- **Phase 7, drift detection and CI:**
-  - `apiproof diff` compares recorded examples.
-  - `apiproof check` runs lint, coverage and run in one command, with thresholds like `--min-coverage 80`.
-  - A ready-made GitHub Actions example.
-- **Phase 8, distribution** (prebuilt binaries and install scripts are done):
-  - `cargo install apiproof` and a Homebrew tap.
-  - A Claude Code plugin bundling the skill with `/api-discover`, `/api-test` and `/api-docs`.
+- **Phase 8, remaining:**
+  - Publishing to crates.io, the Homebrew tap and the Pages site, with the next release.
+  - A demo GIF in this README.
 - **Later:**
   - An MCP server on top of `apiproof-core`.
   - A compact text syntax.

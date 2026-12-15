@@ -39,7 +39,7 @@ detect_target() {
     case "$arch" in
         x86_64 | amd64) arch="x86_64" ;;
         arm64 | aarch64) arch="aarch64" ;;
-        *) fail "unsupported CPU architecture '$arch'. Build from source instead: cargo install --git https://github.com/$REPO apiproof-cli --locked" ;;
+        *) fail "unsupported CPU architecture '$arch'. Build from source instead: cargo install --git https://github.com/$REPO apiproof --locked" ;;
     esac
     case "$os" in
         Linux)
@@ -53,7 +53,7 @@ detect_target() {
             echo "$arch-apple-darwin"
             ;;
         *)
-            fail "unsupported OS '$os'. On Windows, use install.ps1. Otherwise build from source: cargo install --git https://github.com/$REPO apiproof-cli --locked"
+            fail "unsupported OS '$os'. On Windows, use install.ps1. Otherwise build from source: cargo install --git https://github.com/$REPO apiproof --locked"
             ;;
     esac
 }

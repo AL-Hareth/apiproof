@@ -90,7 +90,7 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value $llvm
 
       - name: Build
-        run: cargo build --release --locked -p apiproof-cli --target ${{ matrix.target }}
+        run: cargo build --release --locked -p apiproof --target ${{ matrix.target }}
 
       - name: Smoke test
         if: matrix.smoke
@@ -161,6 +161,13 @@ jobs:
           if command -v sha256sum >/dev/null; then sha256sum -- * > SHA256SUMS; else shasum -a 256 -- * > SHA256SUMS; fi
           cat SHA256SUMS
 
+      - name: Homebrew formula
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          bash scripts/homebrew-formula.sh v0.0.0 dist/SHA256SUMS > "$RUNNER_TEMP/apiproof.rb"
+          ruby -c "$RUNNER_TEMP/apiproof.rb"
+
       - name: install.sh
         if: runner.os != 'Windows'
         shell: bash
@@ -207,11 +214,18 @@ jobs:
           cd dist
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - name: Write the Homebrew formula
+        # Attached to the release as apiproof.rb; copy it into a tap repo's
+        # Formula/ to publish it. Nothing is pushed anywhere from here.
+        run: bash source/scripts/homebrew-formula.sh "$GITHUB_REF_NAME" dist/SHA256SUMS > apiproof.rb
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
+          gh release create "$GITHUB_REF_NAME" dist/* apiproof.rb \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --title "apiproof $GITHUB_REF_NAME" \
